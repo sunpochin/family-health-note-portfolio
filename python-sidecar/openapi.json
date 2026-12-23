@@ -1,0 +1,785 @@
+{
+  "components": {
+    "schemas": {
+      "BloodPressureDraft": {
+        "additionalProperties": false,
+        "description": "生理量測血壓草稿，僅允許落在生理常理區間內的讀值，絕不產出離譜數字。",
+        "properties": {
+          "diastolic": {
+            "maximum": 160.0,
+            "minimum": 30.0,
+            "title": "Diastolic",
+            "type": "integer"
+          },
+          "pulse": {
+            "anyOf": [
+              {
+                "maximum": 220.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pulse"
+          },
+          "source_excerpt": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Source Excerpt",
+            "type": "string"
+          },
+          "systolic": {
+            "maximum": 260.0,
+            "minimum": 50.0,
+            "title": "Systolic",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "systolic",
+          "diastolic",
+          "source_excerpt"
+        ],
+        "title": "BloodPressureDraft",
+        "type": "object"
+      },
+      "ClinicalVisitAudienceDraft": {
+        "additionalProperties": false,
+        "description": "門診醫囑三受眾交接草稿（家屬版、看護印尼文圖卡、長輩口語版），嚴守非診斷紅線。",
+        "properties": {
+          "caregiver_card_id": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Caregiver Card Id",
+            "type": "string"
+          },
+          "elder_voice_script_zh": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Elder Voice Script Zh",
+            "type": "string"
+          },
+          "family_summary_zh": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Family Summary Zh",
+            "type": "string"
+          },
+          "trilingual_consistent": {
+            "default": true,
+            "title": "Trilingual Consistent",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "family_summary_zh",
+          "caregiver_card_id",
+          "elder_voice_script_zh"
+        ],
+        "title": "ClinicalVisitAudienceDraft",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "db_write_enabled": {
+            "const": false,
+            "default": false,
+            "title": "Db Write Enabled",
+            "type": "boolean"
+          },
+          "service": {
+            "default": "jiajian-voice-sidecar",
+            "title": "Service",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "MedicationMentionDraft": {
+        "additionalProperties": false,
+        "description": "從口語或門診摘要中擷取的用藥待核對草稿，絕不直接修改正式藥單。",
+        "properties": {
+          "do_not_crush": {
+            "default": false,
+            "title": "Do Not Crush",
+            "type": "boolean"
+          },
+          "do_not_split": {
+            "default": false,
+            "title": "Do Not Split",
+            "type": "boolean"
+          },
+          "do_not_split_or_crush": {
+            "default": false,
+            "title": "Do Not Split Or Crush",
+            "type": "boolean"
+          },
+          "dosage_unit": {
+            "default": "unknown",
+            "enum": [
+              "tablet",
+              "capsule",
+              "drop",
+              "unknown"
+            ],
+            "title": "Dosage Unit",
+            "type": "string"
+          },
+          "dose_amount": {
+            "anyOf": [
+              {
+                "maximum": 9.0,
+                "minimum": 0.5,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Amount"
+          },
+          "instruction_action": {
+            "default": "unknown",
+            "enum": [
+              "take",
+              "stop",
+              "hold",
+              "unknown"
+            ],
+            "title": "Instruction Action",
+            "type": "string"
+          },
+          "raw_phrase": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Raw Phrase",
+            "type": "string"
+          },
+          "route": {
+            "default": "unknown",
+            "enum": [
+              "oral",
+              "ophthalmic",
+              "topical",
+              "unknown"
+            ],
+            "title": "Route",
+            "type": "string"
+          },
+          "times_per_day": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Times Per Day"
+          }
+        },
+        "required": [
+          "raw_phrase"
+        ],
+        "title": "MedicationMentionDraft",
+        "type": "object"
+      },
+      "NutritionDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "meal_summary": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Meal Summary",
+            "type": "string"
+          },
+          "portion_hint": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portion Hint"
+          },
+          "source_excerpt": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Source Excerpt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "meal_summary",
+          "source_excerpt"
+        ],
+        "title": "NutritionDraft",
+        "type": "object"
+      },
+      "SanitizedErrorDetailResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SanitizedErrorDetailResponse",
+        "type": "object"
+      },
+      "SanitizedValidationErrorItem": {
+        "additionalProperties": false,
+        "description": "只暴露白名單欄位位置與錯誤代碼，確保輸入逐字稿與未知欄位名稱不外洩。",
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "loc": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Loc",
+            "type": "array"
+          }
+        },
+        "required": [
+          "loc",
+          "code"
+        ],
+        "title": "SanitizedValidationErrorItem",
+        "type": "object"
+      },
+      "SanitizedValidationErrorResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "const": "validation_error",
+            "default": "validation_error",
+            "title": "Detail",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/SanitizedValidationErrorItem"
+            },
+            "title": "Errors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "SanitizedValidationErrorResponse",
+        "type": "object"
+      },
+      "StoolObservationDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "color_flag": {
+            "default": "unknown",
+            "enum": [
+              "normal",
+              "black_tarry",
+              "bloody",
+              "pale",
+              "unknown"
+            ],
+            "title": "Color Flag",
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "requires_urgent_clinical_attention": {
+            "default": false,
+            "title": "Requires Urgent Clinical Attention",
+            "type": "boolean"
+          },
+          "source_excerpt": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Source Excerpt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "source_excerpt"
+        ],
+        "title": "StoolObservationDraft",
+        "type": "object"
+      },
+      "SymptomObservationDraft": {
+        "additionalProperties": false,
+        "description": "單項症狀觀察，必須明確區分正向發生與否定描述（如「沒有發燒」）。",
+        "properties": {
+          "is_negated": {
+            "default": false,
+            "title": "Is Negated",
+            "type": "boolean"
+          },
+          "label_en": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Label En",
+            "type": "string"
+          },
+          "label_id": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Label Id",
+            "type": "string"
+          },
+          "label_zh": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Label Zh",
+            "type": "string"
+          },
+          "source_excerpt": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Source Excerpt",
+            "type": "string"
+          },
+          "symptom_key": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Symptom Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symptom_key",
+          "label_zh",
+          "label_id",
+          "label_en",
+          "source_excerpt"
+        ],
+        "title": "SymptomObservationDraft",
+        "type": "object"
+      },
+      "VoiceCareDraftResponse": {
+        "additionalProperties": false,
+        "description": "Sidecar 統一回傳草稿；human_review_required 鎖定為必填 True 以強制人工確認。",
+        "properties": {
+          "blood_pressure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BloodPressureDraft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "clinical_guardrail_violations_blocked": {
+            "default": 0,
+            "title": "Clinical Guardrail Violations Blocked",
+            "type": "integer"
+          },
+          "human_review_required": {
+            "const": true,
+            "title": "Human Review Required",
+            "type": "boolean"
+          },
+          "locale": {
+            "enum": [
+              "zh",
+              "id",
+              "en"
+            ],
+            "title": "Locale",
+            "type": "string"
+          },
+          "medication_mentions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MedicationMentionDraft"
+            },
+            "title": "Medication Mentions",
+            "type": "array"
+          },
+          "nutrition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NutritionDraft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "patient_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Patient Id",
+            "type": "string"
+          },
+          "prompt_injection_signals": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Prompt Injection Signals",
+            "type": "array"
+          },
+          "red_flag_observations": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Red Flag Observations",
+            "type": "array"
+          },
+          "redacted_transcript": {
+            "title": "Redacted Transcript",
+            "type": "string"
+          },
+          "source_mode": {
+            "enum": [
+              "care_log",
+              "clinical_visit"
+            ],
+            "title": "Source Mode",
+            "type": "string"
+          },
+          "stool": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoolObservationDraft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "symptoms": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SymptomObservationDraft"
+            },
+            "title": "Symptoms",
+            "type": "array"
+          },
+          "visit_handoff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClinicalVisitAudienceDraft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "patient_id",
+          "human_review_required",
+          "source_mode",
+          "locale",
+          "redacted_transcript"
+        ],
+        "title": "VoiceCareDraftResponse",
+        "type": "object"
+      },
+      "VoiceParseTranscriptRequest": {
+        "additionalProperties": false,
+        "description": "語音逐字稿拆解請求；強制攜帶明確 patient_id 以避免草稿跨病人混用。",
+        "properties": {
+          "locale": {
+            "default": "zh",
+            "enum": [
+              "zh",
+              "id",
+              "en"
+            ],
+            "title": "Locale",
+            "type": "string"
+          },
+          "patient_display_name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Patient Display Name"
+          },
+          "patient_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Patient Id",
+            "type": "string"
+          },
+          "source_mode": {
+            "default": "care_log",
+            "enum": [
+              "care_log",
+              "clinical_visit"
+            ],
+            "title": "Source Mode",
+            "type": "string"
+          },
+          "transcript": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Transcript",
+            "type": "string"
+          }
+        },
+        "required": [
+          "patient_id",
+          "transcript"
+        ],
+        "title": "VoiceParseTranscriptRequest",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Stateless Python AI sidecar for Family Health Note. Produces human-review-required care drafts only; holds no database write credentials.",
+    "title": "Jia Jian Log Voice Care Sidecar",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/v1/voice-care/parse-audio": {
+      "post": {
+        "operationId": "parse_audio_v1_voice_care_parse_audio_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "audio": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "locale": {
+                    "default": "zh",
+                    "enum": [
+                      "zh",
+                      "id",
+                      "en"
+                    ],
+                    "type": "string"
+                  },
+                  "patient_display_name": {
+                    "maxLength": 80,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "patient_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "source_mode": {
+                    "default": "care_log",
+                    "enum": [
+                      "care_log",
+                      "clinical_visit"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "patient_id",
+                  "audio"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceCareDraftResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SanitizedErrorDetailResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SanitizedErrorDetailResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SanitizedErrorDetailResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SanitizedValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SanitizedErrorDetailResponse"
+                    }
+                  ],
+                  "title": "Response 422 Parse Audio V1 Voice Care Parse Audio Post"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SanitizedErrorDetailResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SanitizedErrorDetailResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Parse Audio",
+        "tags": [
+          "voice-care"
+        ]
+      }
+    },
+    "/v1/voice-care/parse-transcript": {
+      "post": {
+        "operationId": "parse_transcript_v1_voice_care_parse_transcript_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceParseTranscriptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceCareDraftResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SanitizedValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Parse Transcript",
+        "tags": [
+          "voice-care"
+        ]
+      }
+    }
+  }
+}

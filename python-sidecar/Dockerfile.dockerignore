@@ -1,0 +1,24 @@
+# 檔案用途：為 python-sidecar/Dockerfile 提供預設全拒絕（allowlist）的 Docker 建置上下文忽略清單。
+# 所在層：python-sidecar 部署層；搭配 BuildKit 的 Dockerfile-specific ignore 規則生效。
+# 主要關聯：python-sidecar/Dockerfile、ai-eval/、python-sidecar/src/。
+
+# 預設忽略所有檔案，只放行打包 python-sidecar 所需的清單與 *.py / py.typed 原始碼。
+*
+
+!ai-eval/pyproject.toml
+!ai-eval/uv.lock
+!ai-eval/README.md
+!ai-eval/src/jiajian_ai_eval/*.py
+!ai-eval/src/jiajian_ai_eval/py.typed
+
+!python-sidecar/pyproject.toml
+!python-sidecar/uv.lock
+!python-sidecar/README.md
+!python-sidecar/src/jiajian_voice_sidecar/*.py
+!python-sidecar/src/jiajian_voice_sidecar/py.typed
+
+# 雙重排除可能殘留在套件目錄內的編譯快取、環境密鑰與系統暫存檔。
+**/__pycache__/
+**/*.py[cod]
+**/.DS_Store
+**/.env*

@@ -1,0 +1,9 @@
+# 檔案用途：排除 ai-eval 本機虛擬環境與 Python 測試／靜態分析快取，避免機器專屬產物進版控。
+# 所在層：ai-eval 獨立 Python 套件根目錄。
+# 主要關聯：ai-eval/pyproject.toml、根目錄 .gitignore。
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/

@@ -1,0 +1,60 @@
+# 檔案用途：定義家健錄跨語語音照護 Python Sidecar（FastAPI + Pydantic v2）的相依、型別檢查與 CLI。
+# 所在層：python-sidecar 獨立無狀態 AI 微服務目錄；不持有 Supabase 資料庫寫入權限。
+# 主要關聯：ai-eval（共用安全護欄）、src/lib/ai/voiceSidecarTypes.ts、.github/workflows/python-sidecar-ci.yml。
+
+[build-system]
+requires = ["hatchling>=1.25,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jiajian-voice-sidecar"
+version = "0.1.0"
+description = "Stateless FastAPI + Pydantic v2 voice care & clinical visit draft extractor for Family Health Note"
+readme = "README.md"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "httpx>=0.28,<1",
+  "jiajian-ai-eval",
+  "pydantic>=2.10,<3",
+  "python-multipart>=0.0.20,<1",
+  "uvicorn>=0.34,<1",
+]
+
+[project.scripts]
+jiajian-voice-openapi = "jiajian_voice_sidecar.openapi_export:main"
+
+[dependency-groups]
+dev = [
+  "mypy>=1.14,<2",
+  "pytest>=8.3,<10",
+  "ruff>=0.9,<1",
+]
+
+[tool.uv.sources]
+# 直接複用同一 repo 的 ai-eval 安全護欄與禁語單一來源，避免兩邊規則漂移。
+jiajian-ai-eval = { path = "../ai-eval", editable = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/jiajian_voice_sidecar"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+warn_unreachable = true
+warn_unused_ignores = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

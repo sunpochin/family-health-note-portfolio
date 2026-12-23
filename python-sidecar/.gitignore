@@ -1,0 +1,9 @@
+# 檔案用途：排除 python-sidecar 本機虛擬環境與測試／靜態檢查快取。
+# 所在層：python-sidecar 獨立服務目錄。
+# 主要關聯：python-sidecar/pyproject.toml、根目錄 .gitignore。
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
