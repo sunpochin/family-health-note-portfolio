@@ -479,7 +479,7 @@ function installFakeWindow() {
     },
   }
 }
-const NOTIFY_PROBLEMS_PREFIX = `jia-jian.pending-blood-pressure.notify-problems.v2-${CAREGIVER}-patient-`
+const NOTIFY_PROBLEMS_PREFIX = `family-health-note.pending-blood-pressure.notify-problems.v2-${CAREGIVER}-patient-`
 const notifyProblemKey = (patientId: string) => `${NOTIFY_PROBLEMS_PREFIX}${patientId}`
 
 describe('Codex review on PR #1218', () => {

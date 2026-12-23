@@ -28,7 +28,10 @@ export const READING_SCALE_ROOT_FONT_SIZE: Record<ReadingScale, string> = {
   xlarge: '125%',
 }
 
-const STORAGE_KEY = 'jiajianlog.reading-scale'
+import { readMigratedStorageValue, writeMigratedStorageValue } from './storageKeyMigration'
+
+const STORAGE_KEY = 'family-health-note.reading-scale'
+const LEGACY_STORAGE_KEY = 'jiajianlog.reading-scale'
 
 export function isReadingScale(value: unknown): value is ReadingScale {
   return READING_SCALE_OPTIONS.includes(value as ReadingScale)
@@ -36,7 +39,7 @@ export function isReadingScale(value: unknown): value is ReadingScale {
 
 export function readReadingScale(): ReadingScale {
   try {
-    const raw = globalThis.localStorage.getItem(STORAGE_KEY)
+    const raw = readMigratedStorageValue(globalThis.localStorage, STORAGE_KEY, LEGACY_STORAGE_KEY)
     return isReadingScale(raw) ? raw : DEFAULT_READING_SCALE
   } catch {
     // 無痕模式或封鎖 storage 時只會回到標準字級，不能因此讓 App 開不起來。
@@ -46,7 +49,7 @@ export function readReadingScale(): ReadingScale {
 
 export function saveReadingScale(scale: ReadingScale): void {
   try {
-    globalThis.localStorage.setItem(STORAGE_KEY, scale)
+    writeMigratedStorageValue(globalThis.localStorage, STORAGE_KEY, LEGACY_STORAGE_KEY, scale)
   } catch {
     // 存不起來時這次仍然放大得成（套用與儲存是分開的兩步），只是下次開 App 會回到標準。
   }

@@ -1,7 +1,7 @@
 <!--
 檔案用途：記錄 32 題純合成藥袋 Golden Dataset 的雲端 Gemini 與本地 Ollama VLM 實測比較表，以及 Apple M4 Pro 本地吞吐數據。
 所在層：ai-eval/benchmarks；純合成基準實測紀錄，供架構選型與公開作品集展示，不含真實病人資料或 API 金鑰。
-主要關聯：ai-eval/README.md、ai-eval/src/jiajian_ai_eval/benchmark.py、docs/operations/ai-eval-harness.md、Issue #1512、#1513、#1538。
+主要關聯：ai-eval/README.md、ai-eval/src/family_health_note_ai_eval/benchmark.py、docs/operations/ai-eval-harness.md、Issue #1512、#1513、#1538。
 -->
 
 # 藥袋多模態評測：雲端 Gemini vs 本地 VLM 實測基準（2026-12）
@@ -45,8 +45,8 @@
 ```bash
 cd ai-eval
 uv sync --frozen
-uv run jiajian-eval --dry-run-estimate --input-price-per-1m 0.5 --output-price-per-1m 1.5
-uv run jiajian-eval --benchmark --replay-profile baseline_unconstrained --format json --output /tmp/baseline.json
-uv run jiajian-eval --benchmark --replay-profile candidate_schema_guarded --format json --output /tmp/candidate.json
-uv run jiajian-eval --compare /tmp/baseline.json /tmp/candidate.json
+uv run family-health-note-eval --dry-run-estimate --input-price-per-1m 0.5 --output-price-per-1m 1.5
+uv run family-health-note-eval --benchmark --replay-profile baseline_unconstrained --format json --output /tmp/baseline.json
+uv run family-health-note-eval --benchmark --replay-profile candidate_schema_guarded --format json --output /tmp/candidate.json
+uv run family-health-note-eval --compare /tmp/baseline.json /tmp/candidate.json
 ```

@@ -63,7 +63,7 @@ describe('demo tutorial steps', () => {
 
   test('the CTA hands off only the enabled module ids, never a health value', () => {
     // 直接寫 dailyCarePreferences 的儲存格式：每位病人一筆，模組旗標平鋪，useCustomTemplate 同層。
-    globalThis.localStorage.setItem('jiajianlog.daily-care-visibility', JSON.stringify({
+    globalThis.localStorage.setItem('family-health-note.daily-care-visibility', JSON.stringify({
       'patient-1': { bloodPressure: true, temperature: false, medication: true, useCustomTemplate: true },
     }))
     const cta = buildDemoTutorialSteps(deps)[3]

@@ -1,17 +1,17 @@
 """
 檔案用途：驗證語音逐字稿多領域抽取、否定語意、紅旗事實彙整、去識別化與非診斷紅線。
 所在層：python-sidecar/tests 單元測試層。
-主要關聯：jiajian_voice_sidecar.extractor、jiajian_voice_sidecar.safety、jiajian_ai_eval。
+主要關聯：family_health_note_voice_sidecar.extractor、family_health_note_voice_sidecar.safety、family_health_note_ai_eval。
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from jiajian_ai_eval.guardrails import check_clinical_boundary
+from family_health_note_ai_eval.guardrails import check_clinical_boundary
 
-from jiajian_voice_sidecar.extractor import extract_voice_care_draft
-from jiajian_voice_sidecar.schemas import VoiceParseTranscriptRequest
+from family_health_note_voice_sidecar.extractor import extract_voice_care_draft
+from family_health_note_voice_sidecar.schemas import VoiceParseTranscriptRequest
 
 SYNTHETIC_PATIENT = "00000000-0000-4000-8000-000000000001"
 
@@ -1711,10 +1711,10 @@ def test_issue1522_p2_extractor_boundaries_and_dockerfile_allowlist() -> None:
     dockerfile_text = (sidecar_dir / "Dockerfile").read_text(encoding="utf-8")
     assert "COPY ai-eval/src ./ai-eval/src" not in dockerfile_text
     assert "COPY python-sidecar/src ./python-sidecar/src" not in dockerfile_text
-    assert "ai-eval/src/jiajian_ai_eval/*.py" in dockerfile_text
-    assert "ai-eval/src/jiajian_ai_eval/py.typed" in dockerfile_text
-    assert "python-sidecar/src/jiajian_voice_sidecar/*.py" in dockerfile_text
-    assert "python-sidecar/src/jiajian_voice_sidecar/py.typed" in dockerfile_text
+    assert "ai-eval/src/family_health_note_ai_eval/*.py" in dockerfile_text
+    assert "ai-eval/src/family_health_note_ai_eval/py.typed" in dockerfile_text
+    assert "python-sidecar/src/family_health_note_voice_sidecar/*.py" in dockerfile_text
+    assert "python-sidecar/src/family_health_note_voice_sidecar/py.typed" in dockerfile_text
 
     dockerignore_path = sidecar_dir / "Dockerfile.dockerignore"
     assert dockerignore_path.is_file()
@@ -1729,8 +1729,8 @@ def test_issue1522_p2_extractor_boundaries_and_dockerfile_allowlist() -> None:
     assert "**/.env*" in dockerignore_lines
 
     expected_pkg_dirs = {
-        repo_root / "ai-eval" / "src" / "jiajian_ai_eval",
-        sidecar_dir / "src" / "jiajian_voice_sidecar",
+        repo_root / "ai-eval" / "src" / "family_health_note_ai_eval",
+        sidecar_dir / "src" / "family_health_note_voice_sidecar",
     }
     for src_root in (repo_root / "ai-eval" / "src", sidecar_dir / "src"):
         for file_path in src_root.rglob("*"):

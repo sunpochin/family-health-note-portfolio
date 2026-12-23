@@ -8,14 +8,14 @@
 !ai-eval/pyproject.toml
 !ai-eval/uv.lock
 !ai-eval/README.md
-!ai-eval/src/jiajian_ai_eval/*.py
-!ai-eval/src/jiajian_ai_eval/py.typed
+!ai-eval/src/family_health_note_ai_eval/*.py
+!ai-eval/src/family_health_note_ai_eval/py.typed
 
 !python-sidecar/pyproject.toml
 !python-sidecar/uv.lock
 !python-sidecar/README.md
-!python-sidecar/src/jiajian_voice_sidecar/*.py
-!python-sidecar/src/jiajian_voice_sidecar/py.typed
+!python-sidecar/src/family_health_note_voice_sidecar/*.py
+!python-sidecar/src/family_health_note_voice_sidecar/py.typed
 
 # 雙重排除可能殘留在套件目錄內的編譯快取、環境密鑰與系統暫存檔。
 **/__pycache__/

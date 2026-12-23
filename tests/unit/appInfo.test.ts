@@ -24,7 +24,7 @@ describe('appInfo links and constants', () => {
 
   test('exports canonical URLs properly', () => {
     expect(APP_CANONICAL_URL).toBe('https://demo.careapp.local/')
-    expect(APP_GITHUB_RELEASES_URL).toBe('https://github.com/sunpochin/jia-jian-log/releases')
+    expect(APP_GITHUB_RELEASES_URL).toBe('https://github.com/sunpochin/family-health-note/releases')
   })
 
   test('keeps visible subtitle and document title bilingual', () => {

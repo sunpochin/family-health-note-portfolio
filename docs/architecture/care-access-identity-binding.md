@@ -8,24 +8,24 @@ supabase/tests/rls-authorization.sql、supabase/seed.sql、.github/workflows/ver
 
 # care_access 身分綁定：從 email 主鍵改綁 `auth.uid()`（F-5 第 2 步規劃）
 
-- 狀態：單位 1（[#710](https://github.com/sunpochin/jia-jian-log/issues/710)）已實作，見
-  `supabase/migrations/20260913160242_bind_care_access_to_auth_user_id.sql`；單位 2（[#711](https://github.com/sunpochin/jia-jian-log/issues/711)）已實作，見
+- 狀態：單位 1（[#710](https://github.com/sunpochin/family-health-note/issues/710)）已實作，見
+  `supabase/migrations/20260913160242_bind_care_access_to_auth_user_id.sql`；單位 2（[#711](https://github.com/sunpochin/family-health-note/issues/711)）已實作，見
   `supabase/migrations/20260913165000_bind_care_access_rpcs_to_auth_user_id.sql`（新增 `current_care_access()` helper、13 支以呼叫者 email 授權的 RPC 與
   兩支分享兌換 RPC 改走身分綁定、四支家庭同步 RPC 直接寫入 `members.user_id`，以及
   `personal-notification-drain`／`medication-ocr`／`medication-ai-draft` 的查詢對齊）。
-  單位 3（[#713](https://github.com/sunpochin/jia-jian-log/issues/713)）已實作，見
+  單位 3（[#713](https://github.com/sunpochin/family-health-note/issues/713)）已實作，見
   `supabase/migrations/20260914130000_drop_care_access_email_fallback.sql`（user_id 改 NOT NULL、
   policy 與 `current_care_access`／`fetch_shareable_patients` 拿掉 email 分支、trigger fail closed、
   正規化殘留重複列後建立 `(user_id, patient_id)` 唯一約束、八支寫入 RPC 的 conflict target 一併改過）；
   **上線前置條件（§5.2 第 1 點，營運檢查，非程式）尚未由有 staging／production 唯讀查詢權限的人執行確認**——
   這支 migration 已把該檢查做成自我防護的 runtime assertion（有殘留未綁定列會直接中止整支 migration），
   但仍需要在套用到 staging／production 前，比照文件描述的方式先看一次唯讀計數並處置非零列。
-  單位 4 止血（[#774](https://github.com/sunpochin/jia-jian-log/issues/774)）已實作，見
+  單位 4 止血（[#774](https://github.com/sunpochin/family-health-note/issues/774)）已實作，見
   `supabase/migrations/20260914150000_sync_care_access_profile_email_on_login.sql`（新增 `sync_care_access_profile_email()` RPC，
   前端每次解析身分都先把本人名下的 `profile_email` 快照同步成 JWT email，關掉「改 email 後失去既有病人」的
   可用性缺口）；做法 1 收尾也已落地，見 `supabase/migrations/20260915100000_bind_downstream_policies_to_care_access_user_id.sql`
   （101 條下游 policy 的 `care_access` 子查詢改認 `user_id = auth.uid()`，整條授權鏈不再看 email 快照，見 §5.3）。
-  追蹤 issue [#590](https://github.com/sunpochin/jia-jian-log/issues/590)。
+  追蹤 issue [#590](https://github.com/sunpochin/family-health-note/issues/590)。
 - 日期：2026-09-11
 - 風險等級：AGENTS.md 第 5 節的高風險類別（Authorization、Supabase RLS、照護者資料存取邊界、migration）。每個單位都必須由高能力推理模型實作、由不同模型獨立複審，並在 staging 以核心照護帳號正反向實測。
 - 基準：`origin/staging` commit `6949c70`（本規劃盤點時的 head；實作時以當時 head 重新盤點附錄 A／B）。

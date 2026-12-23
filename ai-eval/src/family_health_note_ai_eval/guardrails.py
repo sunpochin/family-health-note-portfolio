@@ -1,6 +1,7 @@
 """
 檔案用途：家健錄照護 AI 安全守門規則（非診斷禁語、PII、跨病人隔離、注入與三語一致）。
-所在層：ai-eval/src/jiajian_ai_eval 安全規則層；供離線評測集與未來 Python AI Sidecar 共用。
+所在層：ai-eval/src/family_health_note_ai_eval 安全規則層；
+          供離線評測集與未來 Python AI Sidecar 共用。
 主要關聯：PRE_VISIT_FORBIDDEN_PHRASES 對齊 src/lib/preVisitBrief.ts；臨床紅線依據
 docs/product/clinical-care-ops.md 與 docs/architecture/ai-boundaries.md。
 """
@@ -13,7 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from jiajian_ai_eval.contracts import MedicationDraftItem, draft_matches_patient
+from family_health_note_ai_eval.contracts import MedicationDraftItem, draft_matches_patient
 
 Locale = Literal["zh", "id", "en"]
 Severity = Literal["critical", "high", "medium"]

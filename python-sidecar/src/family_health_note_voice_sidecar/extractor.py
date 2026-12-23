@@ -1,7 +1,7 @@
 """
 檔案用途：將中文／印尼文／英文口語照護逐字稿或門診醫囑拆解為多領域待人工確認草稿。
-所在層：python-sidecar/src/jiajian_voice_sidecar 規則與結構化抽取層。
-主要關聯：schemas.py、safety.py、jiajian_ai_eval.guardrails。
+所在層：python-sidecar/src/family_health_note_voice_sidecar 規則與結構化抽取層。
+主要關聯：schemas.py、safety.py、family_health_note_ai_eval.guardrails。
 """
 
 from __future__ import annotations
@@ -9,16 +9,16 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from jiajian_ai_eval.guardrails import check_trilingual_instruction_consistency
+from family_health_note_ai_eval.guardrails import check_trilingual_instruction_consistency
 
-from jiajian_voice_sidecar.safety import (
+from family_health_note_voice_sidecar.safety import (
     enforce_non_diagnostic_all_locales,
     enforce_non_diagnostic_text,
     normalize_mixed_script_text,
     redact_sensitive_text,
     scan_injection_signals,
 )
-from jiajian_voice_sidecar.schemas import (
+from family_health_note_voice_sidecar.schemas import (
     BloodPressureDraft,
     ClinicalVisitAudienceDraft,
     DosageUnit,

@@ -70,8 +70,8 @@ describe('careHelperPreferences', () => {
   test('falls back to false for unexpected storage values or blocked storage', () => {
     Object.defineProperty(globalThis, 'localStorage', {
       value: createMockStorage({
-        'jiajianlog.show-communication-cards': 'invalid',
-        'jiajianlog.show-voice-input': '1',
+        'family-health-note.show-communication-cards': 'invalid',
+        'family-health-note.show-voice-input': '1',
       }),
       configurable: true,
       writable: true,

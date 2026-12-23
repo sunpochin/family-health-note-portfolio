@@ -4,6 +4,7 @@
 主要關聯：驗證 src/lib/tenant.ts 中多租戶與家庭照護隔離 RPC 呼叫。
 */
 import { beforeEach, describe, expect, mock, test } from 'bun:test'
+import { asPatientId } from '../../src/types/ids'
 
 type MockResponse = { data?: unknown; error?: unknown }
 let rpcMockHandler: (name: string, args: unknown) => MockResponse = () => ({ data: null, error: null })
@@ -174,13 +175,13 @@ describe('tenant and household validation & care ops', () => {
   test('saveTenantBpRecord checks authentication and inserts record', async () => {
     // 未登入情境應拋出提示
     authUserResponse = { data: { user: null }, error: null }
-    await expect(saveTenantBpRecord('pat-1', { systolic: 120, diastolic: 80, pulse: 70, measuredAt: '2026-07-31T08:00:00Z' })).rejects.toThrow('Silakan masuk lagi')
+    await expect(saveTenantBpRecord(asPatientId('pat-1'), { systolic: 120, diastolic: 80, pulse: 70, measuredAt: '2026-07-31T08:00:00Z' })).rejects.toThrow('Silakan masuk lagi')
 
     // 已登入情境正常寫入血壓與心跳
     authUserResponse = { data: { user: { id: 'usr-owner' } }, error: null }
     insertRecordResponse = { data: null, error: null }
 
-    await saveTenantBpRecord('pat-1', { systolic: 120, diastolic: 80, pulse: 70, measuredAt: '2026-07-31T08:00:00Z' })
+    await saveTenantBpRecord(asPatientId('pat-1'), { systolic: 120, diastolic: 80, pulse: 70, measuredAt: '2026-07-31T08:00:00Z' })
     expect(true).toBe(true)
   })
 
@@ -310,8 +311,30 @@ describe('tenant and household validation & care ops', () => {
     const archivedPets = await fetchHouseholdArchivedPets()
     expect(archivedPets.length).toBe(1)
 
-    await archiveHouseholdPet('pet1')
+    await archiveHouseholdPet(asPatientId('pet1'))
     expect(true).toBe(true)
+  })
+
+  test('filters out malformed household/patient IDs from tenant context and RPC payloads', async () => {
+    rpcMockHandler = name => name === 'begin_household_onboarding_v2'
+      ? { data: { household_id: '  ', patient_id: 'pat-1' }, error: null }
+      : { data: null, error: null }
+    await expect(beginHouseholdOnboarding({ householdName: 'Lee Family', patientName: 'Mother' })).rejects.toThrow()
+
+    householdMembersResponse = { data: [{ household_id: 'hh-100' }], error: null }
+    patientsResponse = {
+      data: [
+        { id: 'pat-100', household_id: 'hh-100', display_name: 'Mother', care_recipient_type: 'human' },
+        { id: 'pat-other-hh', household_id: 'hh-999', display_name: 'Other', care_recipient_type: 'human' },
+        { id: '  ', household_id: 'hh-100', display_name: 'Bad', care_recipient_type: 'human' },
+      ],
+      error: null,
+    }
+    const context = await fetchTenantContext()
+    expect(context?.patients.map(patient => patient.id)).toEqual([asPatientId('pat-100')])
+
+    householdMembersResponse = { data: [{ household_id: '   ' }], error: null }
+    await expect(fetchTenantContext()).resolves.toBeNull()
   })
 
   test('lists and revokes household patient invitations, forwarding failures', async () => {

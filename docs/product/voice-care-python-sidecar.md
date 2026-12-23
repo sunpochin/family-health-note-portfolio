@@ -26,7 +26,7 @@
 1. **物理隔離資料庫寫入權**：`python-sidecar/` 不引入 Supabase client、不持有 `SUPABASE_SERVICE_ROLE_KEY`，在架構上不可能直接寫入任何正式健康表。
 2. **Human-in-the-loop 強制欄位**：回傳模型固定帶 `human_review_required: true`（`Literal[True]`）；前端未來接線時必須由授權照護者逐項確認後，走既有 JWT ＋ `patient_id` RLS 寫入路徑。
 3. **零長期音檔留存**：`/v1/voice-care/parse-audio` 僅於記憶體內驗證 MIME 白名單與 10 MB 上限，轉錄後立即釋放，不落盤、不存 Storage、不在日誌印出原文或音檔片段。
-4. **共用 `ai-eval` 安全護欄**：直接依賴 `jiajian-ai-eval` 執行三語非診斷禁語檢查（`PRE_VISIT_FORBIDDEN_PHRASES`）、Prompt Injection 偵測（含全形與中英混排邊界正規化）、三語一致性驗證與病人姓名／個資去識別化；一旦偵測到 Prompt Injection，在 `care_log` 與 `clinical_visit` 兩種模式下皆於抽取前 fail-closed 抑制所有臨床草稿與紅旗提醒，退回人工核對。
+4. **共用 `ai-eval` 安全護欄**：直接依賴 `family-health-note-ai-eval` 執行三語非診斷禁語檢查（`PRE_VISIT_FORBIDDEN_PHRASES`）、Prompt Injection 偵測（含全形與中英混排邊界正規化）、三語一致性驗證與病人姓名／個資去識別化；一旦偵測到 Prompt Injection，在 `care_log` 與 `clinical_visit` 兩種模式下皆於抽取前 fail-closed 抑制所有臨床草稿與紅旗提醒，退回人工核對。
 5. **否定語意、條件醫囑與異常防呆**：明確區分「沒有頭暈／tidak pusing／no dizziness」與對比轉折子句（如「沒有發燒卻有呼吸困難」）；「Denies poor appetite／沒有食慾不佳」等非否定成語受外部否定詞翻轉，而「沒胃口／tidak nafsu makan」維持症狀本意。「有排便」僅記為排便發生 (`color_flag="unknown"`)，須有明確正常描述且無矛盾才判定為 `normal`。緊鄰逗號的血壓與脈搏（如 `血壓 120/80，心跳 72`）可保留脈搏，多筆血壓一律加上警告，並拒收小數脈搏殘片（如 `77,5`）。飲食份量整段驗證後才輸出（支援 `1/2` 等無歧義分數、拒收 `100-200 ml` 等區間），同時保護印尼文小數逗號並排除藥水與拒食句誤入飲食草稿；超出生理常理或異常負號血壓（如 `900/500`、`BP −120/80`）一律拒收並回傳警告；不支援之分數／非每日頻率／超出 1–5 詞表的口語劑量（如 `six tablets`）／條件式或 PRN 用藥／分數劑量與不可剝半衝突／曖昧多段醫囑皆 fail-closed 退回中性人工核對提示，不產出定額服藥指示。容器建置（`Dockerfile` + `Dockerfile.dockerignore`）採顯式 `*.py` 與 `py.typed` 雙重白名單，防止 `__pycache__`、`.env*` 或本機測試音檔進入映像層。
 
 ## 3. 被否決的替代方案
@@ -62,5 +62,5 @@ uv sync --frozen
 uv run ruff check .
 uv run mypy src tests
 uv run pytest -v
-uv run jiajian-voice-openapi --check
+uv run family-health-note-voice-openapi --check
 ```

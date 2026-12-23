@@ -18,7 +18,7 @@ export const I18N_SHARED_ID_EN_WORDS: ReadonlySet<string> = new Set([
   'development', 'diabetes', 'diagnosis', 'dialog', 'disclaimer', 'effect', 'egfr', 'email', 'error', 'escape',
   'exforge', 'family', 'file', 'filter', 'first', 'font', 'format', 'gel', 'gemini', 'gis', 'github',
   'glu', 'google', 'gpt', 'hba', 'header', 'health', 'hemoglobin', 'https', 'hub', 'identifier',
-  'info', 'input', 'insulin', 'internal', 'internet', 'ios', 'item', 'jpeg', 'kcal', 'key',
+  'info', 'input', 'insulin', 'internal', 'internet', 'ios', 'item', 'jpeg', 'json', 'kcal', 'key',
   'keyboard', 'lab', 'label', 'landing', 'level', 'line', 'listener', 'llc', 'local', 'localstorage',
   'log', 'login', 'logo', 'magenta', 'manual', 'menu', 'mineral', 'minimum', 'mode', 'model',
   'mog', 'mvp', 'native', 'nee', 'newebpay', 'normal', 'not', 'note', 'nsaid', 'ocr', 'offline',

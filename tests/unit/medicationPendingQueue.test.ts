@@ -330,7 +330,7 @@ describe('medication check-in offline queue (issue #822)', () => {
 
   test('rejects stored entries whose id or care day does not match the dose they describe', () => {
     const dose = buildPendingMedicationDose(plan(), 1, CAREGIVER, MORNING)
-    const key = 'jia-jian.pending-medication-dose.v1-patient-patient-a-care@example.com'
+    const key = 'family-health-note.pending-medication-dose.v1-patient-patient-a-care@example.com'
     const tampered: PendingMedicationDose[] = [
       { ...dose, id: 'random-id' },
       { ...dose, id: medicationDoseKey('patient-a', dose.plan_id, '2026-10-05', 1), care_date: '2026-10-05' },

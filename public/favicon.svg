@@ -1,5 +1,5 @@
 <!--
-檔案用途：家健錄 (JiaJian Log) 官方向量圖示 (Favicon 與 PWA App Icon)。
+檔案用途：家健錄 (Family Health Note) 官方向量圖示 (Favicon 與 PWA App Icon)。
 所在層：public/；提供瀏覽器分頁標題圖示與 iOS/Android PWA 主畫面圖示。
 主要關聯：index.html、vite.config.ts (VitePWA manifest)。
 -->

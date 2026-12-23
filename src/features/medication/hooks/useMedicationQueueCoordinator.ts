@@ -21,7 +21,7 @@ import type { PatientId } from '../../../types/ids'
 
 export const MEDICATION_QUEUE_REQUEST_TIMEOUT_MS = 15_000
 const CONTROLLED_CORRECTION_PREFIX = 'controlled-correction:'
-const QUEUE_SIGNAL_CHANNEL = 'jia-jian-medication-queue-signal.v1'
+const QUEUE_SIGNAL_CHANNEL = 'family-health-note.medication-queue-signal.v1'
 const QUEUE_SIGNAL_STORAGE_PREFIX = `${QUEUE_SIGNAL_CHANNEL}:`
 const NO_RECORDS: PendingMedicationDose[] = []
 const EMPTY_PATIENT_STATUS = {}

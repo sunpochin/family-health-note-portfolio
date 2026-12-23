@@ -333,7 +333,7 @@ describe('Medication queue coordinator (issue #1228)', () => {
     await settle()
     const tabB = mount()
     await settle()
-    expect(lockCalls).toEqual(['jia-jian-medication-pending-flush.v1', 'jia-jian-medication-pending-flush.v1'])
+    expect(lockCalls).toEqual(['family-health-note.medication-pending-flush.v1', 'family-health-note.medication-pending-flush.v1'])
     expect(flushRequests()).toHaveLength(1)
 
     releaseResponse()
@@ -496,7 +496,7 @@ describe('Medication queue coordinator (issue #1228)', () => {
     expect(tabA.current.supersededCountByPatient['patient-a']).toBe(4)
     expect(otherAccount.current.controlledCorrectionCountByPatient['patient-a'] ?? 0).toBe(0)
 
-    const legacyTab = new FakeBroadcastChannel('jia-jian-medication-queue-signal.v1')
+    const legacyTab = new FakeBroadcastChannel('family-health-note.medication-queue-signal.v1')
     legacyTab.postMessage({ owner: OWNER, patientId: 'patient-a', type: 'superseded', count: 2 })
     await settle()
     expect(tabA.current.supersededCountByPatient['patient-a']).toBe(6)

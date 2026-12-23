@@ -8,6 +8,7 @@ import { useI18n, type LocalizedText, type Locale } from '../../../lib/i18n'
 import { useConfirm } from '../../../hooks/useConfirm'
 import { describeSaveError } from '../../../lib/dataErrors'
 import { fetchHouseholdManagementPatients, type ManagedPatient } from '../../../lib/tenant'
+import type { PatientId } from '../../../types/ids'
 import {
   approveCaregiverInvitation,
   buildCaregiverInvitationUrl,
@@ -44,7 +45,7 @@ export function CaregiverInvitationManagement({ isDemoMode }: { isDemoMode: bool
   const { confirm, dialog: confirmDialog } = useConfirm()
   const [patients, setPatients] = useState<ManagedPatient[]>([])
   const [invitations, setInvitations] = useState<CaregiverInvitation[]>([])
-  const [selectedPatientId, setSelectedPatientId] = useState('')
+  const [selectedPatientId, setSelectedPatientId] = useState<PatientId | ''>('')
   const [invitedEmail, setInvitedEmail] = useState('')
   const [canRecord, setCanRecord] = useState(false)
   const [canManageMedication, setCanManageMedication] = useState(false)
@@ -192,7 +193,8 @@ export function CaregiverInvitationManagement({ isDemoMode }: { isDemoMode: bool
       <form onSubmit={handleCreate} className="mt-4 space-y-3 rounded-xl bg-white p-3">
         <label className="block text-xs font-bold text-slate-700">
           {text({ id: 'Pasien yang dirawat', zh: '要照護的病人', en: 'Patient to care for' })}
-          <select required value={selectedPatientId} onChange={event => setSelectedPatientId(event.target.value)} className="mt-1 min-h-11 w-full rounded-xl border-2 border-control-border px-3 py-2 text-sm">
+          {/* 從已授權 patients 清單反查取得 Branded PatientId，避免直接把 DOM event 字串當成授權識別碼。 */}
+          <select required value={selectedPatientId} onChange={event => setSelectedPatientId(patients.find(patient => patient.patient_id === event.target.value)?.patient_id ?? '')} className="mt-1 min-h-11 w-full rounded-xl border-2 border-control-border px-3 py-2 text-sm">
             {patients.map(patient => <option key={patient.patient_id} value={patient.patient_id}>{patient.display_name}</option>)}
           </select>
         </label>

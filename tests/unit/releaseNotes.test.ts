@@ -90,6 +90,9 @@ describe('release notes parser', () => {
     // 2026-10-09：features 6 → 7（共用 Telegram 群組退場，#1061 階段 D——群組不再收到任何通知，是部署本身就保證成立的行為）。
     expect(curatedReleaseNoteItems('1.20.0', 'Features')).toHaveLength(7)
     expect(curatedReleaseNoteItems('1.20.0', 'Bug Fixes')).toHaveLength(9)
+    expect(curatedReleaseNoteItems('1.23.0', 'Features')).toHaveLength(3)
+    expect(curatedReleaseNoteItems('1.23.0', 'Bug Fixes')).toHaveLength(2)
+    expect(curatedReleaseNoteItems('1.23.0', 'Performance Improvements')).toHaveLength(1)
     // 1.20.1 的條目已刪除（Codex 對 #1240 的 P2）：它的修正併入 1.20.0；曾經存在過的版本鍵若留著，
     // 日後真的出 1.20.1 時會整段取代它的 CHANGELOG，把真正的修正藏起來。這條斷言防止它被加回來。
     expect(curatedReleaseNoteItems('1.20.1', 'Bug Fixes')).toBeNull()

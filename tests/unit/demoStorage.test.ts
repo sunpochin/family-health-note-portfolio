@@ -485,14 +485,14 @@ describe('demo storage resilience', () => {
   })
 
   test('an unreadable snapshot is replaced instead of breaking the demo', () => {
-    values.set('jia-jian-log.demo-state.v3', '{ not json')
+    values.set('family-health-note.demo-state.v3', '{ not json')
     expect(() => getDemoBpRecords(7, DEMO_MEILING_PATIENT_ID)).not.toThrow()
   })
 
   test('a valid but incompatible snapshot shape is discarded, not half-adopted', () => {
     // 有效 JSON、但缺少必要陣列欄位（例如舊版更早、根本不是 Demo 快照的殘留資料）：
     // 不能只挑出看似對的欄位就沿用，必須整份視為不相容並回到乾淨故事。
-    values.set('jia-jian-log.demo-state.v3', JSON.stringify({ version: 1, bpRecords: 'not-an-array' }))
+    values.set('family-health-note.demo-state.v3', JSON.stringify({ version: 1, bpRecords: 'not-an-array' }))
     expect(getDemoBpRecords(7, DEMO_MEILING_PATIENT_ID).every(record => record.id.startsWith('demo-bp-meiling') || record.id.startsWith('demo-bp-chen'))).toBe(true)
   })
 

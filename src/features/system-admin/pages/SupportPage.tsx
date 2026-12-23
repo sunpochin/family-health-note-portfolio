@@ -10,7 +10,7 @@ import { Icon } from '../../../components/ui/Icon'
 import { APP_AUTHOR_URL } from '../../../lib/appInfo'
 import { ACCOUNT_DELETION_DISCLOSURE } from '../accountDeletionDisclosure'
 
-const APP_ISSUES_URL = 'https://github.com/sunpochin/jia-jian-log/issues'
+const APP_ISSUES_URL = 'https://github.com/sunpochin/family-health-note/issues'
 
 type FaqItem = {
   key: string

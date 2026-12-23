@@ -26,7 +26,7 @@ test('only medication_name and site from context reach localStorage', async () =
   // status 是佇列合法欄位，只有 cleanContext 能阻止它從外部情境混入。
   const context = { medication_name: 'A', site: 'left eye', extra_flag: true, status: 'review' }
   await recordMedicationSequenceStep('patient-a', 'run-a', 0, 'request-a', actual, 'Actual use', owner, context)
-  const raw = storage.getItem('jia-jian-log.sequence-pending.v1:owner%40example.test:patient-a:request-a')
+  const raw = storage.getItem('family-health-note.sequence-pending.v1:owner%40example.test:patient-a:request-a')
   expect(JSON.parse(raw!)).toEqual({
     owner, patient_id: 'patient-a', run_id: 'run-a', step: 0, request_id: 'request-a',
     taken_at: actual, reason: 'Actual use', medication_name: 'A', site: 'left eye',

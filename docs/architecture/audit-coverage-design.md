@@ -14,11 +14,11 @@
 
 # Audit 覆蓋範圍設計：哪些表、什麼形狀、誰改的、誰能看、留多久
 
-- 狀態：**已核准**（owner 於 2026-09-26 在 [issue #910](https://github.com/sunpochin/jia-jian-log/issues/910) 核准 ADR-008；AUDIT-1～3 本季實作，AUDIT-4 延到 2027-Q1）。本文件只出設計，不寫程式、不開 migration；實作票依 §10 開立，票號見 §10。
+- 狀態：**已核准**（owner 於 2026-09-26 在 [issue #910](https://github.com/sunpochin/family-health-note/issues/910) 核准 ADR-008；AUDIT-1～3 本季實作，AUDIT-4 延到 2027-Q1）。本文件只出設計，不寫程式、不開 migration；實作票依 §10 開立，票號見 §10。
 - 日期：2026-09-24
 - 審查模型：Fable 5.1（依 [`docs/ai/model-routing.md`](../ai/model-routing.md)「跨三個以上子系統的一次性整體設計與 ADR」；本題同時跨 #847 domain model、A3 身分欄、ADR-002 備份邊界、#655 分享摘要四個面向）
 - 基準：`origin/staging` commit `05a2fe10`（197 支 migration）
-- 來源：[#848](https://github.com/sunpochin/jia-jian-log/issues/848) § A7；[#847](https://github.com/sunpochin/jia-jian-log/issues/847) 已於 2026-09-24 核准六題全部採用「採用方案」（[核准紀錄](https://github.com/sunpochin/jia-jian-log/issues/847#issuecomment-5811367851)），A7 因此解鎖
+- 來源：[#848](https://github.com/sunpochin/family-health-note/issues/848) § A7；[#847](https://github.com/sunpochin/family-health-note/issues/847) 已於 2026-09-24 核准六題全部採用「採用方案」（[核准紀錄](https://github.com/sunpochin/family-health-note/issues/847#issuecomment-5811367851)），A7 因此解鎖
 
 ## 0. ELI5（給完全不懂技術的人看）
 
@@ -498,7 +498,7 @@ ADR-008 核准（owner，#910）
 
 ## 13. 參考
 
-- Issue [#910](https://github.com/sunpochin/jia-jian-log/issues/910)（本設計的追蹤票）、[#848](https://github.com/sunpochin/jia-jian-log/issues/848) § A7／A3、[#847](https://github.com/sunpochin/jia-jian-log/issues/847)（已核准）、[#655](https://github.com/sunpochin/jia-jian-log/issues/655)。
+- Issue [#910](https://github.com/sunpochin/family-health-note/issues/910)（本設計的追蹤票）、[#848](https://github.com/sunpochin/family-health-note/issues/848) § A7／A3、[#847](https://github.com/sunpochin/family-health-note/issues/847)（已核准）、[#655](https://github.com/sunpochin/family-health-note/issues/655)。
 - [`docs/adr/008-audit-coverage-boundary.md`](../adr/008-audit-coverage-boundary.md)：本檔的決策記錄與被拒絕方案摘要。
 - [`docs/architecture/maintainability-review-2026-09.md`](./maintainability-review-2026-09.md) § A7（三個處置選項）、§ A3（22 個 TEXT 記錄者欄位）、§ A2（授權雙軌）、§ A5（legacy 退役）。
 - [`docs/product/care-loop-domain-model.md`](../product/care-loop-domain-model.md) §4 delta #1／#2／#5／#6、§7 依賴圖；[`docs/adr/005-care-loop-closure.md`](../adr/005-care-loop-closure.md)。

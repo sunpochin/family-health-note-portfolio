@@ -12,7 +12,7 @@ import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 const REPO_ROOT = process.cwd()
-const OUTPUT_DIR = join(REPO_ROOT, 'tmp', 'jia-jian-log-portfolio')
+const OUTPUT_DIR = join(REPO_ROOT, 'tmp', 'family-health-note-portfolio')
 
 // 為什麼在最前面就檢查 --remote：build＋check 要跑好幾分鐘，跑完才發現忘了帶參數最浪費時間。
 function assertRemoteGiven(args: string[]): void {

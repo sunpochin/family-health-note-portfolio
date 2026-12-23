@@ -13,7 +13,7 @@ import { isExcludedScanDir } from './checkLogic'
 
 // 放在輸出目錄「旁邊」而不是裡面：放裡面會被當成要公開的檔案，而且寫入本身就會改變它要描述的內容。
 export function checkStampPath(repoRoot: string): string {
-  return join(repoRoot, 'tmp', 'jia-jian-log-portfolio.check-stamp.json')
+  return join(repoRoot, 'tmp', 'family-health-note-portfolio.check-stamp.json')
 }
 
 // 每一筆以「路徑、長度、內容」串接：帶長度才不會讓 ('ab','c') 與 ('a','bc') 這種切法不同的輸入撞出同一個指紋；

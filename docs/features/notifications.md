@@ -176,7 +176,7 @@ Migration `20261013205549_reminder_source_withdrawn.sql` 只擴充 outbox 的 fa
 
 **合併／套用順序：PR #1291 先、#1112 後。** #1291 仍以整支函式取代 sweeper；即使它的 migration 時間戳較早，若它在 #1112 已部署後才透過 `--include-all` 補套，仍會覆寫撤回規則。合併本 PR 前須確認 #1291 已成功套用 staging，更新本 PR 基線與快照再重播；若刻意反過來，#1291 必須先補相容修正。單靠空資料庫按時間戳重播不能證明反向部署安全。
 
-2026-10-15 整合檢查：#1291 已以 `0fb5474f` 合併 staging，其 [migration workflow](https://github.com/sunpochin/jia-jian-log/actions/runs/38726201299) 的套用步驟成功。本 PR 已同步 staging `2c582f2f`，從全部 migration 重建 schema 快照並通過五份 SQL 測試（含 #1251 漏排與 #1112 撤回回歸）。整合保留漏排 helper、世代／交易鎖與既有權限；沒有新增 migration。這只完成前置與本機整合驗證，hosted staging 的 Cron → drain → sweeper → 今天頁驗收仍待完成。
+2026-10-15 整合檢查：#1291 已以 `0fb5474f` 合併 staging，其 [migration workflow](https://github.com/sunpochin/family-health-note/actions/runs/38726201299) 的套用步驟成功。本 PR 已同步 staging `2c582f2f`，從全部 migration 重建 schema 快照並通過五份 SQL 測試（含 #1251 漏排與 #1112 撤回回歸）。整合保留漏排 helper、世代／交易鎖與既有權限；沒有新增 migration。這只完成前置與本機整合驗證，hosted staging 的 Cron → drain → sweeper → 今天頁驗收仍待完成。
 
 驗證配方（僅 staging 假病人、已付費且綁定的測試照護者）：
 
@@ -194,7 +194,7 @@ PR #1299 的期限補修（`20261015080000_reminder_withdrawal_deadline.sql`）�
 
 自動驗收分成兩層：`careRecordDrainHandler.test.ts` 用假 DB／網路執行真實 drain handler，驗證 pending 提醒完成後寫成 `source_withdrawn`、Telegram／LINE 缺少或讀不到血壓來源時寫成 `configuration_error`，並檢查零 provider 呼叫與 claim token 寫回範圍；`rls-authorization.sql` 再以真正的 sweeper 驗證前者不開 incident、後者仍開 incident。沿用 handler harness，避免只靠程式字串斷言，亦不為測試修改 runtime 或 migration。`reminderSource.test.ts` 保留來源讀取、撤回期限與病人範圍測試，`personalNotificationDrainFunction.test.ts` 保留寫回契約。
 
-#1112 的三項明列 acceptance 以以上 handler／SQL 證據逐項驗收。PR #1299 已合併 staging `52c03b89`；[2026-10-15 hosted 驗收紀錄](https://github.com/sunpochin/jia-jian-log/pull/1299#issuecomment-6194424635) 證實兩筆已撤回提醒零 incident、有效逾期及逾期後撤回各一筆 incident，次輪掃描及今天頁三語／對象切換／處理流程通過。這取代上方整合當時的「hosted 驗收仍待完成」狀態；日曆停用／封存／缺血壓來源的 hosted 故障注入、競態及 provider 成功送達仍未做線上重演，不把 unit／SQL 當成那些證據，也不把它們擴成本票額外關票條件。補強測試的 PR 合併前，#1112 仍保持 open。
+#1112 的三項明列 acceptance 以以上 handler／SQL 證據逐項驗收。PR #1299 已合併 staging `52c03b89`；[2026-10-15 hosted 驗收紀錄](https://github.com/sunpochin/family-health-note/pull/1299#issuecomment-6194424635) 證實兩筆已撤回提醒零 incident、有效逾期及逾期後撤回各一筆 incident，次輪掃描及今天頁三語／對象切換／處理流程通過。這取代上方整合當時的「hosted 驗收仍待完成」狀態；日曆停用／封存／缺血壓來源的 hosted 故障注入、競態及 provider 成功送達仍未做線上重演，不把 unit／SQL 當成那些證據，也不把它們擴成本票額外關票條件。補強測試的 PR 合併前，#1112 仍保持 open。
 
 ## 回滾與限制
 

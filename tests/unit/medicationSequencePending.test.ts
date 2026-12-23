@@ -28,7 +28,7 @@ for (const field of ['owner', 'patient_id'] as const) {
     expect(() => persistSequenceUse(invalid, s)).toThrow('sequence_pending_storage_invalid')
     expect(s.length).toBe(0)
     // 刻意讓儲存鍵與空欄位一致，避免只測到分區不符的防線。
-    const k = `jia-jian-log.sequence-pending.v1:${encodeURIComponent(invalid.owner)}:${invalid.patient_id}:${invalid.request_id}`
+    const k = `family-health-note.sequence-pending.v1:${encodeURIComponent(invalid.owner)}:${invalid.patient_id}:${invalid.request_id}`
     const raw = JSON.stringify(invalid)
     s.setItem(k, raw)
     expect(() => sequenceUseEvidence(invalid.owner, invalid.patient_id, s)).toThrow('sequence_pending_storage_invalid')
@@ -125,7 +125,7 @@ test('context fields (medication_name/site) survive persist, markForReview, read
 })
 
 test('legacy arbitrary key-order JSON with whitespace works across markForReview, resolve, and clear', () => {
-  const storageKey = 'jia-jian-log.sequence-pending.v1:owner%40example.test:patient-a:request-a'
+  const storageKey = 'family-health-note.sequence-pending.v1:owner%40example.test:patient-a:request-a'
   const legacyPending = `{
   "site": "right eye",
   "reason": "Synthetic",
@@ -172,7 +172,7 @@ test('legacy arbitrary key-order JSON with whitespace works across markForReview
 })
 
 test('cross-tab edits, unknown extra keys, __proto__, owner-casing mismatch, and corrupt JSON remain fail-closed', () => {
-  const storageKey = 'jia-jian-log.sequence-pending.v1:owner%40example.test:patient-a:request-a'
+  const storageKey = 'family-health-note.sequence-pending.v1:owner%40example.test:patient-a:request-a'
   const reviewItem: PendingSequenceUse = { ...item, status: 'review', failure_code: '42501', medication_name: 'Eye Drop A', site: 'left eye' }
 
   const tamperedPayloads = [

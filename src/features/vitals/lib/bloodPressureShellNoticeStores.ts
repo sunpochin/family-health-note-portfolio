@@ -24,7 +24,10 @@ function isStoredRejectedSave(value: unknown): value is RejectedBloodPressureSav
 
 export function createRejectedSavesStore(owner: string) {
   return createPerKeyStore<RejectedBloodPressureSave>({
-    namespace: 'jia-jian.pending-blood-pressure.rejected-saves.v1', owner, keyType: 'record',
+    namespace: 'family-health-note.pending-blood-pressure.rejected-saves.v1',
+    legacyNamespace: 'jia-jian.pending-blood-pressure.rejected-saves.v1',
+    owner,
+    keyType: 'record',
     valueKey: item => item.recordId,
     compare: (left, right) => left.at - right.at,
     parse: raw => {
@@ -38,7 +41,10 @@ export function createRejectedSavesStore(owner: string) {
 
 export function createNotifyProblemsStore(owner: string) {
   return createPerKeyStore<string>({
-    namespace: 'jia-jian.pending-blood-pressure.notify-problems.v2', owner, keyType: 'patient',
+    namespace: 'family-health-note.pending-blood-pressure.notify-problems.v2',
+    legacyNamespace: 'jia-jian.pending-blood-pressure.notify-problems.v2',
+    owner,
+    keyType: 'patient',
     valueKey: id => id,
     valueFromKey: id => id,
     compare: (left, right) => left < right ? -1 : left > right ? 1 : 0,

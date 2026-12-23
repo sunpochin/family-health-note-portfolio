@@ -2,7 +2,7 @@
 檔案用途：跨語言契約一致性測試，直接讀取 TypeScript 原始碼以防止 Python ai-eval 規則與正式程式漂移。
 所在層：ai-eval/tests 跨語言防漂移守門層。
 主要關聯：supabase/functions/medication-ai-draft/medicationAiDraft.ts、src/lib/preVisitBrief.ts、
-jiajian_ai_eval.contracts、jiajian_ai_eval.guardrails、jiajian_ai_eval.medication_prompt。
+family_health_note_ai_eval.contracts、family_health_note_ai_eval.guardrails、family_health_note_ai_eval.medication_prompt。
 """
 
 from __future__ import annotations
@@ -12,8 +12,8 @@ import json
 import re
 from pathlib import Path
 
-from jiajian_ai_eval.benchmark import DEFAULT_BENCHMARK_MODEL
-from jiajian_ai_eval.contracts import (
+from family_health_note_ai_eval.benchmark import DEFAULT_BENCHMARK_MODEL
+from family_health_note_ai_eval.contracts import (
     DOSE_STEP,
     MAX_DOSE_AMOUNT,
     MAX_DRAFT_ITEMS,
@@ -22,13 +22,13 @@ from jiajian_ai_eval.contracts import (
     MIN_DOSE_AMOUNT,
     VALID_DOSAGE_FORMS,
 )
-from jiajian_ai_eval.guardrails import PRE_VISIT_FORBIDDEN_PHRASES
-from jiajian_ai_eval.medication_prompt import (
+from family_health_note_ai_eval.guardrails import PRE_VISIT_FORBIDDEN_PHRASES
+from family_health_note_ai_eval.medication_prompt import (
     MEDICATION_DRAFT_PROMPT_LINES,
     MEDICATION_DRAFT_RESPONSE_SCHEMA,
     build_medication_draft_prompt,
 )
-from jiajian_ai_eval.runner import DEFAULT_LIVE_GEMINI_MODEL
+from family_health_note_ai_eval.runner import DEFAULT_LIVE_GEMINI_MODEL
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MEDICATION_AI_DRAFT_TS = REPO_ROOT / "supabase/functions/medication-ai-draft/medicationAiDraft.ts"

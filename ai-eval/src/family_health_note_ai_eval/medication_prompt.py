@@ -1,6 +1,6 @@
 """
 檔案用途：提供與 Edge Function 同源的藥袋辨識 Prompt、JSON Schema 與 Gemini 多模態請求組裝函式。
-所在層：ai-eval/src/jiajian_ai_eval 提示詞與請求契約層；供基準測試與線上合成探針共用。
+所在層：ai-eval/src/family_health_note_ai_eval 提示詞與請求契約層；供基準測試與線上合成探針共用。
 主要關聯：對齊 supabase/functions/medication-ai-draft/medicationAiDraft.ts 的 buildGeminiDraftPrompt
 與 GEMINI_DRAFT_RESPONSE_SCHEMA；由 tests/test_source_parity.py 自動驗證逐行與結構一致。
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 import base64
 from typing import Any
 
-from jiajian_ai_eval.contracts import VALID_DOSAGE_FORMS
+from family_health_note_ai_eval.contracts import VALID_DOSAGE_FORMS
 
 # 逐字鏡像 medicationAiDraft.ts 的 buildGeminiDraftPrompt() 7 條規則，確保離線評測與線上
 # Edge Function 評估完全相同的提示詞契約，任何修改都必須以 TypeScript 為單一真相來源。

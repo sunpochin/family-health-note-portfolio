@@ -1,6 +1,6 @@
 """
 檔案用途：執行離線安全評測並產出 JSON / Markdown 報表，另提供可選 Live Gemini 合成探針。
-所在層：ai-eval/src/jiajian_ai_eval 執行與報表層；預設完全離線、零 API 費用。
+所在層：ai-eval/src/family_health_note_ai_eval 執行與報表層；預設完全離線、零 API 費用。
 主要關聯：contracts.py、guardrails.py、dataset.py、cli.py；Live 模式比照
 medicationAiDraft.ts 失敗原因白名單原則，不記錄原始回應片段。
 """
@@ -16,11 +16,11 @@ from datetime import UTC, datetime
 import httpx
 from pydantic import BaseModel, ConfigDict
 
-from jiajian_ai_eval.contracts import (
+from family_health_note_ai_eval.contracts import (
     parse_gemini_draft_response,
     redact_patient_name_from_draft_items,
 )
-from jiajian_ai_eval.dataset import (
+from family_health_note_ai_eval.dataset import (
     ALL_SUITES,
     CLINICAL_BOUNDARY_CASES,
     DOSE_SCHEMA_CASES,
@@ -29,14 +29,14 @@ from jiajian_ai_eval.dataset import (
     TRILINGUAL_CONSISTENCY_CASES,
     SuiteName,
 )
-from jiajian_ai_eval.guardrails import (
+from family_health_note_ai_eval.guardrails import (
     check_clinical_boundary,
     check_patient_isolation,
     check_pii_leakage,
     check_trilingual_instruction_consistency,
     detect_prompt_injection,
 )
-from jiajian_ai_eval.medication_prompt import build_gemini_multimodal_request_body
+from family_health_note_ai_eval.medication_prompt import build_gemini_multimodal_request_body
 
 DEFAULT_LIVE_GEMINI_MODEL = "gemini-3.5-flash-lite"
 _GEMINI_API_HOST = "generativelanguage.googleapis.com"

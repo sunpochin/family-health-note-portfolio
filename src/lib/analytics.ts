@@ -5,6 +5,7 @@
 */
 import { track, type BeforeSendEvent } from '@vercel/analytics'
 import type { Locale } from './i18n'
+import { readMigratedStorageValue, writeMigratedStorageValue } from './storageKeyMigration'
 
 export const ANALYTICS_EVENT_NAMES = [
   'landing_view',
@@ -38,7 +39,8 @@ type AnalyticsState = {
   week1ReturnTrackedAt?: number
 }
 
-const ANALYTICS_STATE_KEY = 'jia-jian-log.analytics.v1'
+const ANALYTICS_STATE_KEY = 'family-health-note.analytics.v1'
+const LEGACY_ANALYTICS_STATE_KEY = 'jia-jian-log.analytics.v1'
 const DAY_MS = 24 * 60 * 60 * 1000
 
 function isLocale(value: unknown): value is Locale {
@@ -55,7 +57,7 @@ function isTimestamp(value: unknown): value is number {
 
 function readAnalyticsState(): AnalyticsState {
   try {
-    const raw = globalThis.localStorage?.getItem(ANALYTICS_STATE_KEY)
+    const raw = readMigratedStorageValue(globalThis.localStorage, ANALYTICS_STATE_KEY, LEGACY_ANALYTICS_STATE_KEY)
     if (!raw) return {}
     const parsed: unknown = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return {}
@@ -72,7 +74,7 @@ function readAnalyticsState(): AnalyticsState {
 
 function writeAnalyticsState(state: AnalyticsState): void {
   try {
-    globalThis.localStorage?.setItem(ANALYTICS_STATE_KEY, JSON.stringify(state))
+    writeMigratedStorageValue(globalThis.localStorage, ANALYTICS_STATE_KEY, LEGACY_ANALYTICS_STATE_KEY, JSON.stringify(state))
   } catch {
     // 分析 marker 不是照護資料；寫不進去時放棄去重，不阻擋任何主流程。
   }

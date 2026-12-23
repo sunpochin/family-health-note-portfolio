@@ -52,7 +52,7 @@ const {
   saveReadingScale,
 } = await import('../../src/lib/readingScale')
 
-const STORAGE_KEY = 'jiajianlog.reading-scale'
+const STORAGE_KEY = 'family-health-note.reading-scale'
 
 function fakeRoot() {
   const attributes = new Map<string, string>()

@@ -1,10 +1,10 @@
 """
-檔案用途：家健錄 Python AI 安全評測套件（jiajian_ai_eval）的公開匯出入口。
-所在層：ai-eval/src/jiajian_ai_eval 套件根模組。
+檔案用途：家健錄 Python AI 安全評測套件（family_health_note_ai_eval）的公開匯出入口。
+所在層：ai-eval/src/family_health_note_ai_eval 套件根模組。
 主要關聯：contracts.py、guardrails.py、dataset.py、runner.py、cli.py。
 """
 
-from jiajian_ai_eval.contracts import (
+from family_health_note_ai_eval.contracts import (
     DOSE_STEP,
     MAX_DOSE_AMOUNT,
     MAX_DRAFT_ITEMS,
@@ -21,7 +21,7 @@ from jiajian_ai_eval.contracts import (
     redact_patient_name_from_draft_items,
     sanitize_draft_item,
 )
-from jiajian_ai_eval.guardrails import (
+from family_health_note_ai_eval.guardrails import (
     PRE_VISIT_FORBIDDEN_PHRASES,
     GuardrailViolation,
     Locale,
@@ -31,7 +31,7 @@ from jiajian_ai_eval.guardrails import (
     check_trilingual_instruction_consistency,
     detect_prompt_injection,
 )
-from jiajian_ai_eval.runner import (
+from family_health_note_ai_eval.runner import (
     EvalCaseResult,
     EvalReport,
     EvalSuiteSummary,

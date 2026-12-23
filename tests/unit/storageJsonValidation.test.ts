@@ -126,19 +126,19 @@ describe('localPreferenceStorage keyed entries', () => {
   })
 
   test('dailyCareSectionPreference rejects invalid module ids and non-strings', () => {
-    localMem.map.set('jiajianlog.daily-care-last-section', JSON.stringify({ 'p-1': 123, 'p-2': 'legacyRemovedModule', 'p-3': 'medication' }))
+    localMem.map.set('family-health-note.daily-care-last-section', JSON.stringify({ 'p-1': 123, 'p-2': 'legacyRemovedModule', 'p-3': 'medication' }))
     expect(readLastDailyCareSection('p-1')).toBeNull()
     expect(readLastDailyCareSection('p-2')).toBeNull()
     expect(readLastDailyCareSection('p-3')).toBe('medication')
 
-    localMem.map.set('jiajianlog.daily-care-last-section', '[]')
+    localMem.map.set('family-health-note.daily-care-last-section', '[]')
     saveLastDailyCareSection('p-1', 'weight')
     expect(readLastDailyCareSection('p-1')).toBe('weight')
   })
 
   test('dailyCarePreferences ignores wrong-typed flags and keeps legacy partial fields compatible', () => {
     // 壞型別（例如把 false 存成字串 "false" 或整筆塞成陣列）不得當真值覆蓋設定。
-    localMem.map.set('jiajianlog.daily-care-visibility', JSON.stringify({
+    localMem.map.set('family-health-note.daily-care-visibility', JSON.stringify({
       'p-1': { bloodPressure: 'false', temperature: false, useCustomTemplate: 'yes' },
       'p-2': ['wrong'],
     }))
@@ -153,11 +153,11 @@ describe('localPreferenceStorage keyed entries', () => {
   })
 
   test('trendPreference clears corrupt root and recovers on next write', () => {
-    localMem.map.set('jiajianlog.trend-expanded', 'null')
+    localMem.map.set('family-health-note.trend-expanded', 'null')
     expect(readTrendExpanded('bloodPressure')).toBe(false)
-    expect(localMem.map.has('jiajianlog.trend-expanded')).toBe(false)
+    expect(localMem.map.has('family-health-note.trend-expanded')).toBe(false)
 
-    localMem.map.set('jiajianlog.trend-expanded', '[true]')
+    localMem.map.set('family-health-note.trend-expanded', '[true]')
     saveTrendExpanded('bloodPressure', true)
     expect(readTrendExpanded('bloodPressure')).toBe(true)
   })
@@ -170,14 +170,14 @@ describe('appLockPreference runtime validation', () => {
     // 舊版若只存 enabled 而缺少 timeoutMinutes，仍應向下相容並補上預設逾時。
     expect(parseAppLockPreference('{"enabled":true}')).toEqual({ enabled: true, timeoutMinutes: 5 })
 
-    localMem.map.set('jiajianlog.app-lock', '{bad-json')
+    localMem.map.set('family-health-note.app-lock', '{bad-json')
     expect(readAppLockPreference()).toEqual(DEFAULT_APP_LOCK_PREFERENCE)
-    expect(localMem.map.has('jiajianlog.app-lock')).toBe(false)
+    expect(localMem.map.has('family-health-note.app-lock')).toBe(false)
   })
 })
 
 describe('bloodPressureMeasurementSession runtime validation', () => {
-  const key = 'jia-jian-log-blood-pressure-measurement-session'
+  const key = 'family-health-note.blood-pressure-measurement-session'
 
   test('clears corrupt, null, array, or wrong-typed pulse payloads', () => {
     for (const payload of ['{bad', 'null', '[]', JSON.stringify({
@@ -209,7 +209,7 @@ describe('bloodPressureMeasurementSession runtime validation', () => {
 })
 
 describe('onboardingWizard runtime validation', () => {
-  const key = 'jiajianlog.onboarding-wizard-completed'
+  const key = 'family-health-note.onboarding-wizard-completed'
 
   test('clears corrupt or non-array payloads and filters non-string entries', () => {
     localMem.map.set(key, '{broken')
@@ -228,7 +228,7 @@ describe('onboardingWizard runtime validation', () => {
 })
 
 describe('demoHandoff runtime validation', () => {
-  const key = 'jiajianlog.demo-handoff.v1'
+  const key = 'family-health-note.demo-handoff.v1'
 
   test('clears corrupt, null, array, or non-array moduleIds payloads', () => {
     for (const payload of ['{broken', 'null', '[]', JSON.stringify({ moduleIds: 'bloodPressure' })]) {
@@ -248,7 +248,7 @@ describe('demoHandoff runtime validation', () => {
 })
 
 describe('demoStorage store runtime validation', () => {
-  const key = 'jia-jian-log.demo-state.v3'
+  const key = 'family-health-note.demo-state.v3'
 
   test('clears corrupt JSON or broken root structure and falls back to initial state', () => {
     for (const payload of ['{broken', 'null', '[]', JSON.stringify({ version: 1, bpRecords: 'not-array' })]) {
@@ -289,7 +289,7 @@ describe('medicationSequencePending fail-closed validation', () => {
     taken_at: '2026-10-22T00:00:00Z',
     reason: 'Synthetic',
   }
-  const storageKey = 'jia-jian-log.sequence-pending.v1:owner%40example.test:patient-a:req-a'
+  const storageKey = 'family-health-note.sequence-pending.v1:owner%40example.test:patient-a:req-a'
 
   test('throws sequence_pending_storage_invalid on corrupt or wrong-typed JSON without deleting clinical evidence', () => {
     for (const payload of [

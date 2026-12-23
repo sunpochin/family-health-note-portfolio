@@ -5,9 +5,11 @@
          onboardingWizard 的 buildOnboardingDailyCarePreference（把模組清單換算成完整開關物件）。
 */
 import { isDailyCareModuleId, type DailyCareModuleId } from './dailyCareModules'
-import { isJsonRecord, parseStorageJson, safeRemoveStorageKey } from './storageJson'
+import { isJsonRecord, parseStorageJson } from './storageJson'
+import { readMigratedStorageValue, removeMigratedStorageKey, writeMigratedStorageValue } from './storageKeyMigration'
 
-const HANDOFF_STORAGE_KEY = 'jiajianlog.demo-handoff.v1'
+const HANDOFF_STORAGE_KEY = 'family-health-note.demo-handoff.v1'
+const LEGACY_HANDOFF_STORAGE_KEY = 'jiajianlog.demo-handoff.v1'
 
 export interface DemoHandoffPayload {
   moduleIds: DailyCareModuleId[]
@@ -19,7 +21,12 @@ export interface DemoHandoffPayload {
 // 離開 /demo 導向登入頁後，首次登入的正式帳號才讀得到，讀完即清除，不留下可回溯的試用足跡。
 export function writeDemoModuleHandoff(payload: Omit<DemoHandoffPayload, 'capturedAt'>): void {
   try {
-    globalThis.localStorage.setItem(HANDOFF_STORAGE_KEY, JSON.stringify({ ...payload, capturedAt: new Date().toISOString() }))
+    writeMigratedStorageValue(
+      globalThis.localStorage,
+      HANDOFF_STORAGE_KEY,
+      LEGACY_HANDOFF_STORAGE_KEY,
+      JSON.stringify({ ...payload, capturedAt: new Date().toISOString() }),
+    )
   } catch {
     // 寫入失敗時最多是登入後看不到「沿用剛剛選的模組」，不影響試用與登入本身能不能完成。
   }
@@ -27,20 +34,20 @@ export function writeDemoModuleHandoff(payload: Omit<DemoHandoffPayload, 'captur
 
 export function readDemoModuleHandoff(): DemoHandoffPayload | null {
   try {
-    const raw = globalThis.localStorage.getItem(HANDOFF_STORAGE_KEY)
+    const raw = readMigratedStorageValue(globalThis.localStorage, HANDOFF_STORAGE_KEY, LEGACY_HANDOFF_STORAGE_KEY)
     if (!raw) return null
     const parsed = parseStorageJson(raw)
     if (!parsed.ok || !isJsonRecord(parsed.value)) {
-      safeRemoveStorageKey(globalThis.localStorage, HANDOFF_STORAGE_KEY)
+      removeMigratedStorageKey(globalThis.localStorage, HANDOFF_STORAGE_KEY, LEGACY_HANDOFF_STORAGE_KEY)
       return null
     }
     if (!Array.isArray(parsed.value.moduleIds)) {
-      safeRemoveStorageKey(globalThis.localStorage, HANDOFF_STORAGE_KEY)
+      removeMigratedStorageKey(globalThis.localStorage, HANDOFF_STORAGE_KEY, LEGACY_HANDOFF_STORAGE_KEY)
       return null
     }
     const moduleIds = parsed.value.moduleIds.filter(isDailyCareModuleId)
     if (moduleIds.length === 0) {
-      safeRemoveStorageKey(globalThis.localStorage, HANDOFF_STORAGE_KEY)
+      removeMigratedStorageKey(globalThis.localStorage, HANDOFF_STORAGE_KEY, LEGACY_HANDOFF_STORAGE_KEY)
       return null
     }
     return {
@@ -55,7 +62,7 @@ export function readDemoModuleHandoff(): DemoHandoffPayload | null {
 
 export function clearDemoModuleHandoff(): void {
   try {
-    globalThis.localStorage.removeItem(HANDOFF_STORAGE_KEY)
+    removeMigratedStorageKey(globalThis.localStorage, HANDOFF_STORAGE_KEY, LEGACY_HANDOFF_STORAGE_KEY)
   } catch {
     // 清除失敗頂多讓下次登入重複套用同一組模組偏好，不會外洩或覆蓋任何健康資料。
   }

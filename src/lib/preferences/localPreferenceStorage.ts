@@ -4,10 +4,13 @@
 主要關聯：medicationDisplayPreference、caregiverDensityPreference、dailyCareSectionPreference、trendPreference、dailyCarePreferences、storageJson。
 */
 import { isJsonRecord, parseStorageJson, safeRemoveStorageKey } from '../storageJson'
+import { readMigratedStorageValue, removeMigratedStorageKey, writeMigratedStorageValue } from '../storageKeyMigration'
 
-export function readLocalValue<T>(key: string, parse: (raw: string) => T | undefined, fallback: T): T {
+export function readLocalValue<T>(key: string, parse: (raw: string) => T | undefined, fallback: T, legacyKey?: string): T {
   try {
-    const raw = globalThis.localStorage.getItem(key)
+    const raw = legacyKey
+      ? readMigratedStorageValue(globalThis.localStorage, key, legacyKey)
+      : globalThis.localStorage.getItem(key)
     if (raw === null) return fallback
     const parsed = parse(raw)
     return parsed === undefined ? fallback : parsed
@@ -17,9 +20,13 @@ export function readLocalValue<T>(key: string, parse: (raw: string) => T | undef
   }
 }
 
-export function writeLocalValue(key: string, raw: string): void {
+export function writeLocalValue(key: string, raw: string, legacyKey?: string): void {
   try {
-    globalThis.localStorage.setItem(key, raw)
+    if (legacyKey) {
+      writeMigratedStorageValue(globalThis.localStorage, key, legacyKey, raw)
+    } else {
+      globalThis.localStorage.setItem(key, raw)
+    }
   } catch {
     // 只影響下次開啟時的顯示狀態；儲存失敗不能中斷當下的照護操作。
   }
@@ -34,13 +41,20 @@ export function readLocalKeyedEntry<T>(
   key: string,
   entryKey: string,
   parseEntry: (value: unknown) => T | undefined,
+  legacyKey?: string,
 ): T | undefined {
   try {
-    const raw = globalThis.localStorage.getItem(key)
+    const raw = legacyKey
+      ? readMigratedStorageValue(globalThis.localStorage, key, legacyKey)
+      : globalThis.localStorage.getItem(key)
     if (!raw) return undefined
     const parsed = parseStorageJson(raw)
     if (!parsed.ok || !isJsonRecord(parsed.value)) {
-      safeRemoveStorageKey(globalThis.localStorage, key)
+      if (legacyKey) {
+        removeMigratedStorageKey(globalThis.localStorage, key, legacyKey)
+      } else {
+        safeRemoveStorageKey(globalThis.localStorage, key)
+      }
       return undefined
     }
     if (!Object.prototype.hasOwnProperty.call(parsed.value, entryKey)) return undefined
@@ -50,14 +64,21 @@ export function readLocalKeyedEntry<T>(
   }
 }
 
-export function writeLocalKeyedEntry<T>(key: string, entryKey: string, value: T): void {
+export function writeLocalKeyedEntry<T>(key: string, entryKey: string, value: T, legacyKey?: string): void {
   try {
-    const raw = globalThis.localStorage.getItem(key)
+    const raw = legacyKey
+      ? readMigratedStorageValue(globalThis.localStorage, key, legacyKey)
+      : globalThis.localStorage.getItem(key)
     // 既有內容若已損毀或不是純物件（例如舊版壞資料或陣列），退回空物件重新寫入，
     // 避免一筆壞 JSON 讓之後所有正常儲存操作永久卡在 JSON.parse 例外。
     const parsed = raw ? parseStorageJson(raw) : null
     const stored = parsed?.ok && isJsonRecord(parsed.value) ? parsed.value : {}
-    globalThis.localStorage.setItem(key, JSON.stringify({ ...stored, [entryKey]: value }))
+    const serialized = JSON.stringify({ ...stored, [entryKey]: value })
+    if (legacyKey) {
+      writeMigratedStorageValue(globalThis.localStorage, key, legacyKey, serialized)
+    } else {
+      globalThis.localStorage.setItem(key, serialized)
+    }
   } catch {
     // 同上：分區偏好寫入失敗只會回到預設值，不影響任何照護資料。
   }

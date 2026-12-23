@@ -4,17 +4,20 @@
 主要關聯：medicationSequenceStore、useMedicationSequences、SequenceRunCard。
 */
 import { nextSequenceDue, type SequenceRun } from './medicationSequence'
-import { isJsonRecord, parseStorageJson } from '../storageJson'
+import { isJsonRecord, parseStorageJson, safeRemoveStorageKey } from '../storageJson'
 
 export type PendingSequenceUse = { owner: string; patient_id: string; run_id: string; step: number; request_id: string; taken_at: string; reason: string
   status?: 'review' | 'resolved'; failure_code?: string; resolved_at?: string; resolution_note?: string; medication_name?: string; site?: string }
-const PREFIX = 'jia-jian-log.sequence-pending.v1:'
+const PREFIX = 'family-health-note.sequence-pending.v1:'
+const LEGACY_PREFIX = 'jia-jian-log.sequence-pending.v1:'
 const PENDING_SEQUENCE_USE_KEYS = new Set([
   'owner', 'patient_id', 'run_id', 'step', 'request_id', 'taken_at', 'reason',
   'status', 'failure_code', 'resolved_at', 'resolution_note', 'medication_name', 'site',
 ])
 const prefix = (owner: string, patientId: string) => `${PREFIX}${encodeURIComponent(owner.trim().toLowerCase())}:${patientId}:`
+const legacyPrefix = (owner: string, patientId: string) => `${LEGACY_PREFIX}${encodeURIComponent(owner.trim().toLowerCase())}:${patientId}:`
 const key = (item: PendingSequenceUse) => prefix(item.owner, item.patient_id) + item.request_id
+const legacyKey = (item: PendingSequenceUse) => legacyPrefix(item.owner, item.patient_id) + item.request_id
 
 function isOptionalString(value: unknown): value is string | undefined {
   return value === undefined || typeof value === 'string'
@@ -26,7 +29,13 @@ function isOptionalString(value: unknown): value is string | undefined {
  * 這裡保存的是「已實際給藥但尚未獲伺服器確認」的臨床事實，靜默略過可能導致重複給藥；
  * 拋錯會讓 useMedicationSequences 進入 fail-closed 的 storageError 警示狀態。
  */
-function parsePendingSequenceUse(value: unknown, expectedStart: string, expectedKey: string): PendingSequenceUse | null {
+function parsePendingSequenceUse(
+  value: unknown,
+  expectedStart: string,
+  expectedKey: string,
+  prefixFn: (owner: string, patientId: string) => string = prefix,
+  keyFn: (item: PendingSequenceUse) => string = key,
+): PendingSequenceUse | null {
   if (!isJsonRecord(value)) return null
   // 為什麼拒絕未知自有鍵（含 JSON.parse 產生的自有 "__proto__"）：
   // 讀取端（sequenceUseEvidence）與 CAS 端（matchesStoredSequenceUse）必須對未知欄位保持對稱的 fail-closed；
@@ -66,7 +75,7 @@ function parsePendingSequenceUse(value: unknown, expectedStart: string, expected
     ...(medication_name !== undefined ? { medication_name } : {}),
     ...(site !== undefined ? { site } : {}),
   }
-  if (prefix(candidate.owner, candidate.patient_id) !== expectedStart || key(candidate) !== expectedKey) return null
+  if (prefixFn(candidate.owner, candidate.patient_id) !== expectedStart || keyFn(candidate) !== expectedKey) return null
   return candidate
 }
 
@@ -94,30 +103,79 @@ function canonicalizeForCompare(value: unknown): unknown {
  * 無法通過 review 標記、核對解除與同步後清除；仍須先通過結構與 key 一致性驗證，
  * 再比對所有自有欄位（含未知額外鍵），確保資料損毀或遭其他分頁改動時維持 fail-closed。
  */
-function matchesStoredSequenceUse(raw: string | null, expected: PendingSequenceUse): boolean {
+function matchesStoredSequenceUse(
+  raw: string | null,
+  expected: PendingSequenceUse,
+  prefixFn: (owner: string, patientId: string) => string = prefix,
+  keyFn: (item: PendingSequenceUse) => string = key,
+): boolean {
   if (raw === null) return false
   const parsed = parseStorageJson(raw)
   if (!parsed.ok) return false
-  const start = prefix(expected.owner, expected.patient_id)
-  const expectedKey = key(expected)
-  if (!parsePendingSequenceUse(parsed.value, start, expectedKey)) return false
+  const start = prefixFn(expected.owner, expected.patient_id)
+  const expectedKey = keyFn(expected)
+  if (!parsePendingSequenceUse(parsed.value, start, expectedKey, prefixFn, keyFn)) return false
   return JSON.stringify(canonicalizeForCompare(parsed.value)) === JSON.stringify(canonicalizeForCompare(expected))
+}
+
+function findMatchedTargetKey(item: PendingSequenceUse, storage: Storage): 'new' | 'legacy' | null {
+  const currentRaw = storage.getItem(key(item))
+  // 只要新鍵已存在，就只以新鍵為準；絕不因新鍵 CAS 不符而退回比對可能殘留的舊鍵，避免過期快照覆寫較新的核對狀態。
+  if (currentRaw !== null) {
+    return matchesStoredSequenceUse(currentRaw, item, prefix, key) ? 'new' : null
+  }
+  return matchesStoredSequenceUse(storage.getItem(legacyKey(item)), item, legacyPrefix, legacyKey) ? 'legacy' : null
+}
+
+function readVerifiedEntry(
+  storage: Storage,
+  k: string,
+  expectedStart: string,
+  prefixFn: (owner: string, patientId: string) => string = prefix,
+  keyFn: (item: PendingSequenceUse) => string = key,
+): PendingSequenceUse {
+  const raw = storage.getItem(k)
+  const parsed = raw !== null ? parseStorageJson(raw) : null
+  const item = parsed?.ok ? parsePendingSequenceUse(parsed.value, expectedStart, k, prefixFn, keyFn) : null
+  if (!item) throw new Error('sequence_pending_storage_invalid')
+  return item
 }
 
 export function sequenceUseEvidence(owner: string, patientId: string, storage: Storage | undefined = globalThis.localStorage): PendingSequenceUse[] {
   if (!storage) return []
-  const items: PendingSequenceUse[] = []
-  const start = prefix(owner, patientId)
+  const newStart = prefix(owner, patientId)
+  const oldStart = legacyPrefix(owner, patientId)
+  // 先收集所有鍵名再處理遷移，避免迴圈中途寫入／刪除 key 改變 storage 索引順序。
+  const keys: string[] = []
   for (let i = 0; i < storage.length; i++) {
     const k = storage.key(i)
-    if (!k?.startsWith(start)) continue
-    const raw = storage.getItem(k)
-    const parsed = raw !== null ? parseStorageJson(raw) : null
-    const item = parsed?.ok ? parsePendingSequenceUse(parsed.value, start, k) : null
-    if (!item) throw new Error('sequence_pending_storage_invalid')
-    items.push(item)
+    if (k) keys.push(k)
   }
-  return items.sort((a, b) => a.step - b.step)
+
+  const byRequestId = new Map<string, PendingSequenceUse>()
+  for (const k of keys) {
+    if (!k.startsWith(newStart)) continue
+    const item = readVerifiedEntry(storage, k, newStart)
+    byRequestId.set(item.request_id, item)
+  }
+  for (const k of keys) {
+    if (!k.startsWith(oldStart)) continue
+    // 舊鍵內容若已損毀，同樣必須 fail-closed 拋出 sequence_pending_storage_invalid，絕不靜默略過。
+    const item = readVerifiedEntry(storage, k, oldStart, legacyPrefix, legacyKey)
+    if (!byRequestId.has(item.request_id)) {
+      byRequestId.set(item.request_id, item)
+      try {
+        storage.setItem(key(item), JSON.stringify(item))
+        safeRemoveStorageKey(storage, k)
+      } catch {
+        // 儲存失敗時保留舊鍵，並仍由記憶體回傳驗證通過的證據。
+      }
+    } else {
+      // 新鍵已有同 request_id 的合法紀錄，安全清理重複舊鍵。
+      safeRemoveStorageKey(storage, k)
+    }
+  }
+  return [...byRequestId.values()].sort((a, b) => a.step - b.step)
 }
 
 export const pendingSequenceUses = (owner: string, patientId: string, storage: Storage | undefined = globalThis.localStorage) =>
@@ -125,13 +183,20 @@ export const pendingSequenceUses = (owner: string, patientId: string, storage: S
 
 export function markSequenceUseForReview(item: PendingSequenceUse, code: string, storage: Storage | undefined = globalThis.localStorage) {
   if (!storage) throw new Error('sequence_pending_storage_unavailable')
-  if (matchesStoredSequenceUse(storage.getItem(key(item)), item)) storage.setItem(key(item), JSON.stringify({ ...item, status: 'review', failure_code: code }))
+  const matched = findMatchedTargetKey(item, storage)
+  if (!matched) return
+  storage.setItem(key(item), JSON.stringify({ ...item, status: 'review', failure_code: code }))
+  // 無論本次命中新鍵或舊鍵，寫入新鍵成功後一律順手清理可能殘留的舊鍵副本。
+  safeRemoveStorageKey(storage, legacyKey(item))
 }
 
 export function resolveSequenceUse(item: PendingSequenceUse, note: string, storage: Storage | undefined = globalThis.localStorage) {
-  if (!storage || item.status !== 'review' || !note.trim() || !matchesStoredSequenceUse(storage.getItem(key(item)), item)) throw new Error('sequence_review_changed')
+  const matched = storage && item.status === 'review' && note.trim() ? findMatchedTargetKey(item, storage) : null
+  if (!storage || !matched) throw new Error('sequence_review_changed')
   // 只解除本機阻擋，原實際時間／請求／說明與本次核對說明一併留存；不偽造伺服器用藥紀錄。
   storage.setItem(key(item), JSON.stringify({ ...item, status: 'resolved', resolved_at: new Date().toISOString(), resolution_note: note.trim() }))
+  // 無論本次命中新鍵或舊鍵，寫入新鍵成功後一律順手清理可能殘留的舊鍵副本。
+  safeRemoveStorageKey(storage, legacyKey(item))
 }
 
 export function persistSequenceUse(item: PendingSequenceUse, storage: Storage | undefined = globalThis.localStorage): PendingSequenceUse {
@@ -149,7 +214,14 @@ export function persistSequenceUse(item: PendingSequenceUse, storage: Storage | 
 
 export function clearPendingSequenceUse(item: PendingSequenceUse, storage: Storage | undefined = globalThis.localStorage) {
   if (!storage) throw new Error('sequence_pending_storage_unavailable')
-  if (matchesStoredSequenceUse(storage.getItem(key(item)), item)) storage.removeItem(key(item))
+  const matched = findMatchedTargetKey(item, storage)
+  if (!matched) return
+  if (matched === 'new') {
+    storage.removeItem(key(item))
+    safeRemoveStorageKey(storage, legacyKey(item))
+  } else {
+    storage.removeItem(legacyKey(item))
+  }
 }
 
 export function projectPendingSequenceUses(runs: SequenceRun[], pending: PendingSequenceUse[]): SequenceRun[] {

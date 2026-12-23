@@ -7,7 +7,7 @@ requires = ["hatchling>=1.25,<2"]
 build-backend = "hatchling.build"
 
 [project]
-name = "jiajian-voice-sidecar"
+name = "family-health-note-voice-sidecar"
 version = "0.1.0"
 description = "Stateless FastAPI + Pydantic v2 voice care & clinical visit draft extractor for Family Health Note"
 readme = "README.md"
@@ -15,14 +15,14 @@ requires-python = ">=3.12,<3.15"
 dependencies = [
   "fastapi>=0.115,<1",
   "httpx>=0.28,<1",
-  "jiajian-ai-eval",
+  "family-health-note-ai-eval",
   "pydantic>=2.10,<3",
   "python-multipart>=0.0.20,<1",
   "uvicorn>=0.34,<1",
 ]
 
 [project.scripts]
-jiajian-voice-openapi = "jiajian_voice_sidecar.openapi_export:main"
+family-health-note-voice-openapi = "family_health_note_voice_sidecar.openapi_export:main"
 
 [dependency-groups]
 dev = [
@@ -33,10 +33,10 @@ dev = [
 
 [tool.uv.sources]
 # 直接複用同一 repo 的 ai-eval 安全護欄與禁語單一來源，避免兩邊規則漂移。
-jiajian-ai-eval = { path = "../ai-eval", editable = true }
+family-health-note-ai-eval = { path = "../ai-eval", editable = true }
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/jiajian_voice_sidecar"]
+packages = ["src/family_health_note_voice_sidecar"]
 
 [tool.ruff]
 line-length = 100

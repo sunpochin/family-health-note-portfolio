@@ -14,13 +14,13 @@ import { computeCheckDigest, checkStampPath, writeCheckStamp } from './checkStam
 import { findForbiddenHit, isExcludedScanDir, isHardRejectedPath, isTextFile, validateForbiddenConfig, type ForbiddenCategory, type ForbiddenEntry } from './checkLogic'
 
 const REPO_ROOT = process.cwd()
-const OUTPUT_DIR = join(REPO_ROOT, 'tmp', 'jia-jian-log-portfolio')
+const OUTPUT_DIR = join(REPO_ROOT, 'tmp', 'family-health-note-portfolio')
 const FORBIDDEN_PATH = join(REPO_ROOT, 'scripts', 'portfolio', 'forbidden.local.json')
 const FORBIDDEN_EXAMPLE_PATH = join(REPO_ROOT, 'scripts', 'portfolio', 'forbidden.local.json.example')
 
 // 這個 process（`bun run portfolio:check`）是在私有 repo 根目錄啟動的，Bun 會自動把根目錄的
 // .env／.env.local（含真實 Supabase／Google 等金鑰）載進 process.env。Bun.spawn 預設會讓子行程
-// 繼承整個 process.env——即使子行程的 cwd 是「乾淨」的 tmp/jia-jian-log-portfolio，真實金鑰仍會
+// 繼承整個 process.env——即使子行程的 cwd 是「乾淨」的 tmp/family-health-note-portfolio，真實金鑰仍會
 // 透過環境變數繼承漏進 bun install／lint／tsc／test／build 這幾步，導致 build 出的 dist/ 內嵌真實
 // Client ID，也讓「應該讀不到真實值」的測試（如 googleIdentity.test.ts）因為汙染而產生不可預期的結果。
 // 跟 allowlist.ts 同樣的 fail-closed 精神：只明確放行子行程真正需要的系統變數，其餘一律不繼承。
@@ -95,7 +95,7 @@ async function runPythonChecksIfPresent(): Promise<void> {
     await runStep('ai-eval: ruff check', 'uv', ['run', 'ruff', 'check', '.'], aiEvalDir)
     await runStep('ai-eval: mypy --strict', 'uv', ['run', 'mypy', 'src', 'tests'], aiEvalDir)
     await runStep('ai-eval: pytest', 'uv', ['run', 'pytest', '-v'], aiEvalDir)
-    await runStep('ai-eval: synthetic eval', 'uv', ['run', 'jiajian-eval', '--format', 'markdown'], aiEvalDir)
+    await runStep('ai-eval: synthetic eval', 'uv', ['run', 'family-health-note-eval', '--format', 'markdown'], aiEvalDir)
   }
 
   const sidecarDir = join(OUTPUT_DIR, 'python-sidecar')
@@ -104,7 +104,7 @@ async function runPythonChecksIfPresent(): Promise<void> {
     await runStep('python-sidecar: ruff check', 'uv', ['run', 'ruff', 'check', '.'], sidecarDir)
     await runStep('python-sidecar: mypy --strict', 'uv', ['run', 'mypy', 'src', 'tests'], sidecarDir)
     await runStep('python-sidecar: pytest', 'uv', ['run', 'pytest', '-v'], sidecarDir)
-    await runStep('python-sidecar: openapi parity', 'uv', ['run', 'jiajian-voice-openapi', '--check'], sidecarDir)
+    await runStep('python-sidecar: openapi parity', 'uv', ['run', 'family-health-note-voice-openapi', '--check'], sidecarDir)
   }
 }
 

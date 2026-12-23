@@ -207,7 +207,7 @@ describe('isExcludedScanDir', () => {
     expect(isExcludedScanDir('.pytest_cache')).toBe(true)
     expect(isExcludedScanDir('.mypy_cache')).toBe(true)
     expect(isExcludedScanDir('.ruff_cache')).toBe(true)
-    expect(isExcludedScanDir('jiajian_ai_eval.egg-info')).toBe(true)
+    expect(isExcludedScanDir('family_health_note_ai_eval.egg-info')).toBe(true)
   })
 
   test('does not exclude ordinary output directories', () => {

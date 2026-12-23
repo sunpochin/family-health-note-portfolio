@@ -2,8 +2,8 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "家健錄 JiaJian Log：高層執行架構",
-    "output": "jia-jian-log-architecture.html",
+    "title": "家健錄 Family Health Note：高層執行架構",
+    "output": "family-health-note-architecture.html",
     "quality_profile": "showcase",
     "views": [
       {

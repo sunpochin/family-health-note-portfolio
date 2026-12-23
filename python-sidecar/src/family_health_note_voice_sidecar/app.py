@@ -1,6 +1,6 @@
 """
 檔案用途：家健錄跨語語音照護 FastAPI 應用程式入口（無狀態、零資料庫寫入權限、零音檔留存）。
-所在層：python-sidecar/src/jiajian_voice_sidecar HTTP API 層。
+所在層：python-sidecar/src/family_health_note_voice_sidecar HTTP API 層。
 主要關聯：schemas.py、extractor.py、stt.py、openapi_export.py。
 """
 
@@ -9,10 +9,10 @@ from __future__ import annotations
 from typing import Any
 
 import anyio
+from family_health_note_ai_eval.guardrails import Locale
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from jiajian_ai_eval.guardrails import Locale
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from python_multipart.exceptions import FormParserError, MultipartParseError
 from python_multipart.multipart import (
@@ -20,8 +20,8 @@ from python_multipart.multipart import (
     parse_options_header,
 )
 
-from jiajian_voice_sidecar.extractor import extract_voice_care_draft
-from jiajian_voice_sidecar.schemas import (
+from family_health_note_voice_sidecar.extractor import extract_voice_care_draft
+from family_health_note_voice_sidecar.schemas import (
     MAX_TRANSCRIPT_CHARS,
     HealthResponse,
     SanitizedErrorDetailResponse,
@@ -31,7 +31,7 @@ from jiajian_voice_sidecar.schemas import (
     VoiceParseTranscriptRequest,
     normalize_patient_id,
 )
-from jiajian_voice_sidecar.stt import (
+from family_health_note_voice_sidecar.stt import (
     ALLOWED_AUDIO_CONTENT_TYPES,
     MAX_AUDIO_BYTES,
     SpeechToTextProvider,
@@ -416,7 +416,7 @@ def create_app(stt_provider: SpeechToTextProvider | None = None) -> FastAPI:
     audio_admission_limiter = anyio.CapacityLimiter(8)
 
     service = FastAPI(
-        title="Jia Jian Log Voice Care Sidecar",
+        title="Family Health Note Voice Care Sidecar",
         version="0.1.0",
         description=(
             "Stateless Python AI sidecar for Family Health Note. "

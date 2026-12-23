@@ -1,7 +1,7 @@
 <!--
 檔案用途：說明家健錄 Python 照護 AI 安全評測管線（ai-eval）的設計決策、AI Eval 核心教學、32 題基準實測與 CI 邊界。
 所在層：docs/operations；操作與 CI 品質檢查規格文件。
-主要關聯：ai-eval/、ai-eval/src/jiajian_ai_eval/medication_prompt.py、ai-eval/src/jiajian_ai_eval/benchmark.py、
+主要關聯：ai-eval/、ai-eval/src/family_health_note_ai_eval/medication_prompt.py、ai-eval/src/family_health_note_ai_eval/benchmark.py、
          .github/workflows/ai-eval-ci.yml、docs/architecture/ai-boundaries.md、docs/product/clinical-care-ops.md、
          supabase/functions/medication-ai-draft/medicationAiDraft.ts、src/lib/preVisitBrief.ts、GitHub Issue #1478 / #1497。
 -->
@@ -32,7 +32,7 @@
 
 ### 核心概念 1：Unit Test vs AI Eval 的差異
 
-| 比較面向 | 傳統 Unit Test（`bun test` / `pytest` 契約測試） | AI Eval（`jiajian-eval --benchmark`） |
+| 比較面向 | 傳統 Unit Test（`bun test` / `pytest` 契約測試） | AI Eval（`family-health-note-eval --benchmark`） |
 | --- | --- | --- |
 | **測什麼** | 確定性程式碼邏輯（例如 `sanitizeDoseAmount(15)` 是否一定回 `null`） | 模型在真實（或模擬）文字／圖片輸入下的**統計表現與安全邊界** |
 | **判斷方式** | 非黑即白的布林值斷言（Pass / Fail） | 分級錯誤率（Fatal / Major / Minor）、欄位精確度與延遲分位數 |
@@ -72,7 +72,7 @@
 
 ### 核心概念 6：跨語言契約防漂移（Source Parity）
 
-`ai-eval/src/jiajian_ai_eval/medication_prompt.py` 逐字鏡像 `supabase/functions/medication-ai-draft/medicationAiDraft.ts` 的 `buildGeminiDraftPrompt()`（7 條規則）與 `GEMINI_DRAFT_RESPONSE_SCHEMA`（含欄位級 `description` 萃取邊界說明）；`ai-eval/tests/test_source_parity.py` 直接讀取並解析 TypeScript 原始碼，**只要 TypeScript 改動 Prompt、Schema（含 `description`）、劑型白名單、劑量範圍或預設模型而 Python 未同步，CI 立即失敗**。
+`ai-eval/src/family_health_note_ai_eval/medication_prompt.py` 逐字鏡像 `supabase/functions/medication-ai-draft/medicationAiDraft.ts` 的 `buildGeminiDraftPrompt()`（7 條規則）與 `GEMINI_DRAFT_RESPONSE_SCHEMA`（含欄位級 `description` 萃取邊界說明）；`ai-eval/tests/test_source_parity.py` 直接讀取並解析 TypeScript 原始碼，**只要 TypeScript 改動 Prompt、Schema（含 `description`）、劑型白名單、劑量範圍或預設模型而 Python 未同步，CI 立即失敗**。
 
 ## 3. 評測架構與五大安全面向
 
@@ -116,7 +116,7 @@
 ## 5. 隱私邊界、安全設計與被否決方案
 
 - **純合成資料**：`dataset.py`、`medication_golden_v1.jsonl` 與 `datasets/images/*.png` 一律使用虛構姓名（如 `王大明`、`林小花`、`Budi Santoso`、`Alex Demo`）與虛構病歷號，絕不接觸真實病人資料或 Supabase 正式資料庫（`AGENTS.md` § 3.3）。
-- **零預設 API 費用與防洩漏日誌**：`pytest`、`jiajian-eval`、`--dry-run-estimate` 與 `--replay-profile` 完全離線。線上模式（`--live-gemini` 或帶金鑰 `--benchmark`）失敗時僅記錄固定代碼（如 `gemini_http_429`、`gemini_timeout`），絕不記錄原始回應片段；模型名稱經白名單與反 `..` 檢查，並以 `httpx`（`verify=True`）固定官方 HTTPS host 杜絕 SSRF。
+- **零預設 API 費用與防洩漏日誌**：`pytest`、`family-health-note-eval`、`--dry-run-estimate` 與 `--replay-profile` 完全離線。線上模式（`--live-gemini` 或帶金鑰 `--benchmark`）失敗時僅記錄固定代碼（如 `gemini_http_429`、`gemini_timeout`），絕不記錄原始回應片段；模型名稱經白名單與反 `..` 檢查，並以 `httpx`（`verify=True`）固定官方 HTTPS host 杜絕 SSRF。
 
 | 被否決方案 | 為什麼不採用 |
 | --- | --- |
@@ -142,17 +142,17 @@ uv sync --frozen --python 3.13
 uv run ruff check .
 uv run mypy src tests
 uv run pytest -v
-uv run jiajian-eval --format markdown
-uv run jiajian-eval --dry-run-estimate
+uv run family-health-note-eval --format markdown
+uv run family-health-note-eval --dry-run-estimate
 ```
 
 ### 離線 Benchmark 與回歸比較
 
 ```bash
 cd ai-eval
-uv run jiajian-eval --benchmark --replay-profile baseline_unconstrained --format json --output /tmp/baseline.json
-uv run jiajian-eval --benchmark --replay-profile candidate_schema_guarded --format json --output /tmp/candidate.json
-uv run jiajian-eval --compare /tmp/baseline.json /tmp/candidate.json
+uv run family-health-note-eval --benchmark --replay-profile baseline_unconstrained --format json --output /tmp/baseline.json
+uv run family-health-note-eval --benchmark --replay-profile candidate_schema_guarded --format json --output /tmp/candidate.json
+uv run family-health-note-eval --compare /tmp/baseline.json /tmp/candidate.json
 ```
 
 ### 手動線上量測（需設定 `GEMINI_API_KEY`，不進 PR CI）
@@ -160,8 +160,8 @@ uv run jiajian-eval --compare /tmp/baseline.json /tmp/candidate.json
 ```bash
 cd ai-eval
 # 單題合成探針（含同源 7 條 Prompt 與 responseSchema）
-GEMINI_API_KEY=<your-key> uv run jiajian-eval --live-gemini
+GEMINI_API_KEY=<your-key> uv run family-health-note-eval --live-gemini
 
 # 32 題多模態 Golden Dataset 線上實測（建議先用 --max-cases 與 --dry-run-estimate 控管預算）
-GEMINI_API_KEY=<your-key> uv run jiajian-eval --benchmark --model gemini-3.5-flash-lite --max-cases 8 --input-price-per-1m 0.5 --output-price-per-1m 1.5 --format json --output /tmp/live-candidate.json
+GEMINI_API_KEY=<your-key> uv run family-health-note-eval --benchmark --model gemini-3.5-flash-lite --max-cases 8 --input-price-per-1m 0.5 --output-price-per-1m 1.5 --format json --output /tmp/live-candidate.json
 ```

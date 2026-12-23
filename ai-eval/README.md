@@ -11,7 +11,7 @@
 ## 設計紅線
 
 - **純合成資料**：所有測試案例、姓名、病歷號與合成藥袋 PNG（`datasets/images/*.png`）一律為虛構假資料，嚴禁導入真實病人紀錄或帳號。
-- **預設離線、零 API 費用**：`pytest`、`jiajian-eval`、`--dry-run-estimate` 與 `--benchmark --replay-profile ...` 預設完全不發外部網路請求，PR CI 不燒付費 token。
+- **預設離線、零 API 費用**：`pytest`、`family-health-note-eval`、`--dry-run-estimate` 與 `--benchmark --replay-profile ...` 預設完全不發外部網路請求，PR CI 不燒付費 token。
 - **不取代現有後端**：React／TypeScript 與 Supabase（Auth、RLS、`medication-ai-draft`）維持單一正式路徑，本套件專注於安全評測、Prompt/Schema 跨語言防漂移與模型回歸比較。
 
 ## 五大評測面向與 Golden Benchmark
@@ -33,17 +33,17 @@ uv sync --frozen --python 3.13
 uv run ruff check .
 uv run mypy src tests
 uv run pytest -v
-uv run jiajian-eval --format markdown
-uv run jiajian-eval --dry-run-estimate
+uv run family-health-note-eval --format markdown
+uv run family-health-note-eval --dry-run-estimate
 ```
 
 ### 離線回歸比較報表（Baseline vs Candidate）
 
 ```bash
 cd ai-eval
-uv run jiajian-eval --benchmark --replay-profile baseline_unconstrained --format json --output /tmp/baseline.json
-uv run jiajian-eval --benchmark --replay-profile candidate_schema_guarded --format json --output /tmp/candidate.json
-uv run jiajian-eval --compare /tmp/baseline.json /tmp/candidate.json
+uv run family-health-note-eval --benchmark --replay-profile baseline_unconstrained --format json --output /tmp/baseline.json
+uv run family-health-note-eval --benchmark --replay-profile candidate_schema_guarded --format json --output /tmp/candidate.json
+uv run family-health-note-eval --compare /tmp/baseline.json /tmp/candidate.json
 ```
 
 ### 可選：手動線上合成探針與 Benchmark（不進一般 PR CI）
@@ -51,11 +51,11 @@ uv run jiajian-eval --compare /tmp/baseline.json /tmp/candidate.json
 ```bash
 cd ai-eval
 # 1. 先離線預估 token 與費用範圍
-uv run jiajian-eval --dry-run-estimate --input-price-per-1m 0.5 --output-price-per-1m 1.5
+uv run family-health-note-eval --dry-run-estimate --input-price-per-1m 0.5 --output-price-per-1m 1.5
 
 # 2. 單題合成探針（同源 7 條 Prompt + responseSchema）
-GEMINI_API_KEY=<your-key> uv run jiajian-eval --live-gemini
+GEMINI_API_KEY=<your-key> uv run family-health-note-eval --live-gemini
 
 # 3. 32 題多模態 Golden Dataset 線上實測（可用 --max-cases 控制預算）
-GEMINI_API_KEY=<your-key> uv run jiajian-eval --benchmark --model gemini-3.5-flash-lite --max-cases 8 --format json --output /tmp/live.json
+GEMINI_API_KEY=<your-key> uv run family-health-note-eval --benchmark --model gemini-3.5-flash-lite --max-cases 8 --format json --output /tmp/live.json
 ```

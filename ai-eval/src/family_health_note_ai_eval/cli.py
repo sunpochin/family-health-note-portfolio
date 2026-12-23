@@ -1,6 +1,6 @@
 """
-檔案用途：家健錄 Python AI 安全評測 CLI（`jiajian-eval`），支援離線評測、預估與比較報表。
-所在層：ai-eval/src/jiajian_ai_eval CLI 入口層；供開發者本機與 GitHub Actions 執行。
+檔案用途：家健錄 Python AI 安全評測 CLI（`family-health-note-eval`），支援離線評測、預估與比較報表。
+所在層：ai-eval/src/family_health_note_ai_eval CLI 入口層；供開發者本機與 GitHub Actions 執行。
 主要關聯：runner.py、benchmark.py、dataset.py、pyproject.toml（`[project.scripts]`）。
 """
 
@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
-from jiajian_ai_eval.benchmark import (
+from family_health_note_ai_eval.benchmark import (
     DEFAULT_BENCHMARK_MODEL,
     BenchmarkReport,
     ReplayProfile,
@@ -25,8 +25,8 @@ from jiajian_ai_eval.benchmark import (
     run_live_gemini_benchmark,
     run_offline_replay_benchmark,
 )
-from jiajian_ai_eval.dataset import ALL_SUITES, SuiteName
-from jiajian_ai_eval.runner import (
+from family_health_note_ai_eval.dataset import ALL_SUITES, SuiteName
+from family_health_note_ai_eval.runner import (
     format_markdown_report,
     run_live_gemini_synthetic_probe,
     run_offline_eval,
@@ -35,7 +35,7 @@ from jiajian_ai_eval.runner import (
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="jiajian-eval",
+        prog="family-health-note-eval",
         description=(
             "家健錄（Family Health Note）照護 AI 離線安全評測與多模態基準工具（純合成資料）"
         ),
@@ -230,7 +230,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.benchmark:
         return _handle_benchmark(args)
 
-    # 保留原有無參數 `jiajian-eval` 離線評測行為 100% 相容。
+    # 保留原有無參數 `family-health-note-eval` 離線評測行為 100% 相容。
     suites: tuple[SuiteName, ...] | None = None if args.suite == "all" else (args.suite,)
     report = run_offline_eval(suites=suites)
 

@@ -1,12 +1,12 @@
 """
 檔案用途：家健錄跨語語音照護 Python Sidecar 公開匯出入口。
-所在層：python-sidecar/src/jiajian_voice_sidecar 套件根模組。
+所在層：python-sidecar/src/family_health_note_voice_sidecar 套件根模組。
 主要關聯：app.py、schemas.py、extractor.py、safety.py、stt.py、openapi_export.py。
 """
 
-from jiajian_voice_sidecar.app import app, create_app
-from jiajian_voice_sidecar.extractor import extract_voice_care_draft
-from jiajian_voice_sidecar.schemas import (
+from family_health_note_voice_sidecar.app import app, create_app
+from family_health_note_voice_sidecar.extractor import extract_voice_care_draft
+from family_health_note_voice_sidecar.schemas import (
     BloodPressureDraft,
     ClinicalVisitAudienceDraft,
     MedicationMentionDraft,
@@ -17,7 +17,7 @@ from jiajian_voice_sidecar.schemas import (
     VoiceCareDraftResponse,
     VoiceParseTranscriptRequest,
 )
-from jiajian_voice_sidecar.stt import (
+from family_health_note_voice_sidecar.stt import (
     ALLOWED_AUDIO_CONTENT_TYPES,
     MAX_AUDIO_BYTES,
     DisabledSttProvider,

@@ -15,6 +15,7 @@ import type { BpRecord } from '../../../types/database'
 import { Icon } from '../../../components/ui/Icon'
 import { useBpEvaluator } from '../hooks/useBpEvaluator'
 import { buildGptReportText, buildRecordCsv, REPORT_TIMEZONE } from '../../../lib/recordReport'
+import { buildGroundedAiContextJson } from '../../../lib/groundedAiContext'
 import { useI18n } from '../../../lib/i18n'
 import type { TrajectoryEvent } from '../../../lib/medicalTrajectory'
 import type { PreVisitSourceStatuses } from '../../../lib/preVisitSources'
@@ -45,19 +46,32 @@ export function ReportExportActions({ records, subjectLabel, selectedDays, canEx
     setActionStatus(null)
   }, [records, subjectLabel, selectedDays, isOfflineData, cacheUpdatedAt])
 
-  const copyForGpt = async () => {
+  // 共用剪貼簿寫入流程，讓 GPT 純文字與結構化 JSON 兩種匯出共用相同的權限與不支援提示，不重複分支。
+  const copyTextToClipboard = async (content: string, successText: string) => {
     // 部分 WebView/非 HTTPS 環境沒有 Clipboard API，先判斷避免點擊按鈕直接拋錯。
     if (!navigator.clipboard) {
       setActionStatus({ kind: 'error', text: text({ id: 'Browser tidak mendukung API clipboard.', zh: '瀏覽器不支援剪貼簿 API。', en: 'The browser does not support the Clipboard API.' }) })
       return
     }
     try {
-      await navigator.clipboard.writeText(buildGptReportText(records, exportContext, { events: trajectoryEvents, sourceStatus: trajectorySourceStatus }, preVisitBriefItems ?? undefined))
-      setActionStatus({ kind: 'success', text: text({ id: 'Ringkasan disalin; siap ditempel ke GPT.', zh: '摘要已複製，可貼給 GPT。', en: 'The summary has been copied and can be pasted into GPT.' }) })
+      await navigator.clipboard.writeText(content)
+      setActionStatus({ kind: 'success', text: successText })
     } catch {
       setActionStatus({ kind: 'error', text: text({ id: 'Tidak dapat menyalin. Periksa izin browser.', zh: '無法複製，請確認瀏覽器權限。', en: 'Unable to copy, please confirm your browser permissions.' }) })
     }
   }
+
+  const copyForGpt = () =>
+    copyTextToClipboard(
+      buildGptReportText(records, exportContext, { events: trajectoryEvents, sourceStatus: trajectorySourceStatus }, preVisitBriefItems ?? undefined),
+      text({ id: 'Ringkasan disalin; siap ditempel ke GPT.', zh: '摘要已複製，可貼給 GPT。', en: 'The summary has been copied and can be pasted into GPT.' }),
+    )
+
+  const copyGroundedJson = () =>
+    copyTextToClipboard(
+      buildGroundedAiContextJson(records, exportContext, { events: trajectoryEvents, sourceStatus: trajectorySourceStatus }, preVisitBriefItems ?? undefined),
+      text({ id: 'Data JSON terstruktur disalin dengan nomor fakta dan batas aman.', zh: '已複製結構化 JSON 脈絡（含事實編號與安全邊界）。', en: 'Structured JSON context copied (with fact IDs and safety guardrails).' }),
+    )
 
   const downloadCsv = () => {
     const csv = buildRecordCsv(records, subjectLabel, exportContext)
@@ -87,18 +101,22 @@ export function ReportExportActions({ records, subjectLabel, selectedDays, canEx
   return (
     <section className="print-hidden rounded-3xl border border-slate-200 bg-white p-4 shadow-[0_8px_30px_rgba(15,23,42,0.06)]" aria-labelledby="report-export-title">
       <h2 id="report-export-title" className="text-base font-extrabold tracking-tight text-slate-950">{text({ id: 'Untuk dokter & GPT', zh: '給醫師與 GPT', en: 'For doctor & GPT' })}</h2>
-      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-        {/* 複製摘要是這一段的主要動作：唯一的實心按鈕、手機上獨佔一整列；其餘兩個是次要的外框按鈕。 */}
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {/* 複製摘要是這一段的主要動作：唯一的實心按鈕、手機上獨佔一整列；其餘三個是次要的外框按鈕。 */}
         {/* 共用 Icon 維持筆畫與 aria-hidden 一致；動作名稱仍由按鈕旁的三語文字表達。 */}
-        <button type="button" disabled={actionsDisabled} onClick={copyForGpt} className={`${actionClass} col-span-2 min-h-12 border-brand-700 bg-brand-700 text-white sm:col-span-1`}>
+        <button type="button" disabled={actionsDisabled} onClick={() => void copyForGpt()} className={`${actionClass} col-span-2 min-h-12 border-brand-700 bg-brand-700 text-white sm:col-span-1`}>
           <Icon name="copy" className="h-[18px] w-[18px] shrink-0" />
           {text({ id: 'Salin untuk GPT', zh: '複製摘要', en: 'Copy for GPT' })}
+        </button>
+        <button type="button" disabled={actionsDisabled} onClick={() => void copyGroundedJson()} className={`${actionClass} border-slate-200 bg-white text-slate-800`}>
+          <Icon name="copy" className="h-[18px] w-[18px] shrink-0" />
+          {text({ id: 'Salin JSON', zh: '複製 JSON', en: 'Copy JSON' })}
         </button>
         <button type="button" disabled={actionsDisabled} onClick={downloadCsv} className={`${actionClass} border-slate-200 bg-white text-slate-800`}>
           <Icon name="download" className="h-[18px] w-[18px] shrink-0" />
           {text({ id: 'Unduh CSV', zh: '下載 CSV', en: 'Save CSV' })}
         </button>
-        <button type="button" disabled={actionsDisabled} onClick={() => window.print()} className={`${actionClass} border-slate-200 bg-white text-slate-800`}>
+        <button type="button" disabled={actionsDisabled} onClick={() => window.print()} className={`${actionClass} col-span-2 border-slate-200 bg-white text-slate-800 sm:col-span-1`}>
           <Icon name="printer" className="h-[18px] w-[18px] shrink-0" />
           {text({ id: 'Cetak / PDF', zh: '列印 / PDF', en: 'Print / PDF' })}
         </button>

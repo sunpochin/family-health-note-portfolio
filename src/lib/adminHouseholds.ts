@@ -8,6 +8,7 @@
          src/features/system-admin/hooks/useHouseholdPremium.ts、src/lib/adminUsers.ts（同一種錯誤 status 保留寫法）。
 */
 import { supabase } from './supabase'
+import { parseHouseholdId, type HouseholdId } from '../types/ids'
 import { HOUSEHOLD_PREMIUM_READER_LIVE, PAID_FEATURES, type PaidFeature } from '../../supabase/functions/_shared/paidFeatureEntitlementPolicy.ts'
 // 保留既有 adapter 匯出介面，避免呼叫端改動；讀取點狀態本身則集中在前後端共用政策檔。
 export { HOUSEHOLD_PREMIUM_READER_LIVE, PAID_FEATURES }
@@ -21,7 +22,7 @@ export const HOUSEHOLD_GRANT_REASONS: readonly HouseholdEntitlementReason[] = ['
 export const HOUSEHOLD_REVOKE_REASONS: readonly HouseholdEntitlementReason[] = ['revoked', 'correction']
 
 export type AdminHousehold = {
-  householdId: string
+  householdId: HouseholdId
   name: string
   createdAt: string | null
   ownerEmails: string[]
@@ -57,13 +58,13 @@ export type HouseholdEntitlementChange = {
 }
 
 export type HouseholdEntitlementChangesResponse = {
-  householdId: string
+  householdId: HouseholdId
   changes: HouseholdEntitlementChange[]
   truncated: boolean
 }
 
 export type SetHouseholdPremiumParams = {
-  householdId: string
+  householdId: HouseholdId
   premiumTier: 'premium' | 'none'
   reason: HouseholdEntitlementReason
   // 台灣日期 YYYY-MM-DD，當天整天有效；只有試用（或附日期的更正）才帶。
@@ -101,7 +102,7 @@ export async function fetchAdminHouseholds(signal?: AbortSignal): Promise<AdminH
   return parseAdminHouseholdsResponse(data)
 }
 
-export async function fetchHouseholdEntitlementChanges(householdId: string, signal?: AbortSignal): Promise<HouseholdEntitlementChangesResponse> {
+export async function fetchHouseholdEntitlementChanges(householdId: HouseholdId, signal?: AbortSignal): Promise<HouseholdEntitlementChangesResponse> {
   const { data, error } = await supabase.functions.invoke('admin-list-households', { body: { householdId }, signal })
   if (error) throw functionError('admin household changes request failed', error)
   return parseHouseholdEntitlementChangesResponse(data)
@@ -169,7 +170,9 @@ function nullableString(value: unknown, field: string): string | null {
 function parseAdminHousehold(value: unknown): AdminHousehold {
   if (!value || typeof value !== 'object') throw new Error('admin household row is invalid')
   const row = value as Record<string, unknown>
-  if (typeof row.householdId !== 'string' || typeof row.name !== 'string') throw new Error('admin household row is invalid')
+  // 僅於 Edge Function 回應驗證邊界簽發 HouseholdId，阻擋空字串或含首尾空白的識別碼流進後台開關。
+  const householdId = parseHouseholdId(row.householdId)
+  if (!householdId || typeof row.name !== 'string') throw new Error('admin household row is invalid')
   if (!Array.isArray(row.ownerEmails) || !row.ownerEmails.every(email => typeof email === 'string')) throw new Error('admin household owners are invalid')
   for (const field of ['memberCount', 'activePatientCount', 'archivedPatientCount'] as const) {
     if (typeof row[field] !== 'number') throw new Error(`admin household ${field} is invalid`)
@@ -177,7 +180,7 @@ function parseAdminHousehold(value: unknown): AdminHousehold {
   if (typeof row.premiumTier !== 'string' || typeof row.premiumSource !== 'string') throw new Error('admin household tier is invalid')
   if (typeof row.premiumEffective !== 'boolean') throw new Error('admin household premium effective flag is invalid')
   return {
-    householdId: row.householdId,
+    householdId,
     name: row.name,
     createdAt: nullableString(row.createdAt, 'admin household createdAt'),
     ownerEmails: row.ownerEmails as string[],
@@ -195,11 +198,12 @@ function parseAdminHousehold(value: unknown): AdminHousehold {
 export function parseHouseholdEntitlementChangesResponse(value: unknown): HouseholdEntitlementChangesResponse {
   if (!value || typeof value !== 'object') throw new Error('household changes response is invalid')
   const response = value as { householdId?: unknown; changes?: unknown; truncated?: unknown }
-  if (typeof response.householdId !== 'string' || !Array.isArray(response.changes) || typeof response.truncated !== 'boolean') {
+  const householdId = parseHouseholdId(response.householdId)
+  if (!householdId || !Array.isArray(response.changes) || typeof response.truncated !== 'boolean') {
     throw new Error('household changes response is invalid')
   }
   return {
-    householdId: response.householdId,
+    householdId,
     truncated: response.truncated,
     changes: response.changes.map(item => {
       if (!item || typeof item !== 'object') throw new Error('household change row is invalid')

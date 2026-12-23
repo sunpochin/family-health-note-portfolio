@@ -4,7 +4,10 @@
 主要關聯：src/components/system/PwaInstallPrompt.tsx 與相關 unit tests。
 */
 
-export const PWA_INSTALL_DISMISS_STORAGE_KEY = 'jia-jian-log.pwa-install-dismissed-at'
+import { readMigratedStorageValue, removeMigratedStorageKey, writeMigratedStorageValue } from './storageKeyMigration'
+
+export const PWA_INSTALL_DISMISS_STORAGE_KEY = 'family-health-note.pwa-install-dismissed-at'
+const LEGACY_PWA_INSTALL_DISMISS_STORAGE_KEY = 'jia-jian-log.pwa-install-dismissed-at'
 export const PWA_INSTALL_DISMISS_DURATION_MS = 30 * 24 * 60 * 60 * 1000
 
 export type BeforeInstallPromptEvent = Event & {
@@ -14,7 +17,7 @@ export type BeforeInstallPromptEvent = Event & {
 
 export function readPwaInstallDismissedAt(storage: Pick<Storage, 'getItem'> | null | undefined): number | null {
   try {
-    const value = storage?.getItem(PWA_INSTALL_DISMISS_STORAGE_KEY)
+    const value = readMigratedStorageValue(storage as Partial<Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>> | null | undefined, PWA_INSTALL_DISMISS_STORAGE_KEY, LEGACY_PWA_INSTALL_DISMISS_STORAGE_KEY)
     if (!value) return null
     const timestamp = Number(value)
     return Number.isFinite(timestamp) && timestamp > 0 ? timestamp : null
@@ -30,7 +33,7 @@ export function shouldShowPwaInstallPrompt(now = Date.now(), dismissedAt: number
 
 export function persistPwaInstallDismissedAt(storage: Pick<Storage, 'setItem'> | null | undefined, now = Date.now()): void {
   try {
-    storage?.setItem(PWA_INSTALL_DISMISS_STORAGE_KEY, String(now))
+    writeMigratedStorageValue(storage as Partial<Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>> | null | undefined, PWA_INSTALL_DISMISS_STORAGE_KEY, LEGACY_PWA_INSTALL_DISMISS_STORAGE_KEY, String(now))
   } catch {
     // 私密瀏覽或儲存空間不足時，最多只會失去「稍後再提醒」的偏好，不阻斷照護流程。
   }
@@ -38,7 +41,7 @@ export function persistPwaInstallDismissedAt(storage: Pick<Storage, 'setItem'> |
 
 export function clearPwaInstallDismissedAt(storage: Pick<Storage, 'removeItem'> | null | undefined): void {
   try {
-    storage?.removeItem(PWA_INSTALL_DISMISS_STORAGE_KEY)
+    removeMigratedStorageKey(storage as Partial<Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>> | null | undefined, PWA_INSTALL_DISMISS_STORAGE_KEY, LEGACY_PWA_INSTALL_DISMISS_STORAGE_KEY)
   } catch {
     // appinstalled 事件只是清理偏好；清理失敗不應影響已完成的安裝。
   }

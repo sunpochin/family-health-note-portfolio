@@ -1,7 +1,7 @@
 {
-  "name": "jia-jian-log",
+  "name": "family-health-note",
   "private": true,
-  "version": "1.22.0",
+  "version": "1.23.0",
   "license": "MIT",
   "type": "module",
   "packageManager": "bun@1.4.4",

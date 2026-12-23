@@ -99,13 +99,13 @@ describe('blood pressure measurement session persistence', () => {
   })
 
   test('drops malformed or partial payloads instead of resuming a wrong countdown', () => {
-    store.set('jia-jian-log-blood-pressure-measurement-session', '{ not json')
+    store.set('family-health-note.blood-pressure-measurement-session', '{ not json')
     expect(readBloodPressureMeasurementSession()).toBeNull()
 
-    store.set('jia-jian-log-blood-pressure-measurement-session', JSON.stringify({ patientId: 'patient-1' }))
+    store.set('family-health-note.blood-pressure-measurement-session', JSON.stringify({ patientId: 'patient-1' }))
     expect(readBloodPressureMeasurementSession()).toBeNull()
 
-    store.set('jia-jian-log-blood-pressure-measurement-session', JSON.stringify({ ...session, firstRecord: { systolic: '128', diastolic: 82 } }))
+    store.set('family-health-note.blood-pressure-measurement-session', JSON.stringify({ ...session, firstRecord: { systolic: '128', diastolic: 82 } }))
     expect(readBloodPressureMeasurementSession()).toBeNull()
   })
 

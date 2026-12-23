@@ -13,7 +13,7 @@
 - 日期：2026-09-17
 - 審查基準：`origin/staging` commit `85a6359`（195 支 migration、17 支 Edge Function、1 支 Vercel API route）
 - 審查模型：Fable 5.1（依 [`docs/ai/model-routing.md`](../ai/model-routing.md)「里程碑完成後的 architecture audit」）；證據蒐集以六個唯讀子代理分區掃描，§5 每項的關鍵證據都由主審查者再次直接開檔核對
-- 追蹤：issue [#848](https://github.com/sunpochin/jia-jian-log/issues/848)（範圍與驗收）、[#871](https://github.com/sunpochin/jia-jian-log/issues/871)（執行票）
+- 追蹤：issue [#848](https://github.com/sunpochin/family-health-note/issues/848)（範圍與驗收）、[#871](https://github.com/sunpochin/family-health-note/issues/871)（執行票）
 
 ## 0. ELI5（給完全不懂技術的人看）
 

@@ -1,7 +1,7 @@
 <!--
 檔案用途：說明如何用 repo 內的 Archify skill 產生與驗證家健錄架構圖。
 所在層：docs/architecture；供維護者重生 diagram source 與 HTML artifact。
-主要關聯：.agents/skills/archify、scripts/archify-architecture.sh、jia-jian-log.architecture.json。
+主要關聯：.agents/skills/archify、scripts/archify-architecture.sh、family-health-note.architecture.json。
 -->
 
 # 用 Archify 產生家健錄架構圖
@@ -18,8 +18,8 @@ bash scripts/archify-architecture.sh
 
 這個 script 會先用 `showcase` 品質設定驗證 source，再產生：
 
-- source：[`jia-jian-log.architecture.json`](./jia-jian-log.architecture.json)
-- output：[`jia-jian-log-architecture.html`](./jia-jian-log-architecture.html)
+- source：[`family-health-note.architecture.json`](./family-health-note.architecture.json)
+- output：[`family-health-note-architecture.html`](./family-health-note-architecture.html)
 
 產生後可以直接用瀏覽器開啟 HTML，查看深色／淺色主題、關係線與三個 guided views。
 
@@ -29,23 +29,23 @@ bash scripts/archify-architecture.sh
 
 ```sh
 node .agents/skills/archify/bin/archify.mjs validate \
-  architecture docs/architecture/jia-jian-log.architecture.json \
+  architecture docs/architecture/family-health-note.architecture.json \
   --quality showcase --json
 
 node .agents/skills/archify/bin/archify.mjs deliver \
-  architecture docs/architecture/jia-jian-log.architecture.json \
-  docs/architecture/jia-jian-log-architecture.html \
+  architecture docs/architecture/family-health-note.architecture.json \
+  docs/architecture/family-health-note-architecture.html \
   --quality showcase --json
 
 node .agents/skills/archify/bin/archify.mjs visual-check \
-  docs/architecture/jia-jian-log-architecture.html --json
+  docs/architecture/family-health-note-architecture.html --json
 ```
 
 `validate` 應回報 9/9 checks、`errors: 0`、`warnings: 0`；只有驗證通過才交付 HTML。`visual-check` 是產出後的瀏覽器證據檢查，若不想把檢查 sidecar 留在 repo，可先把 HTML 複製到暫存目錄再執行。
 
 ## 更新圖的方式
 
-1. 編輯 [`jia-jian-log.architecture.json`](./jia-jian-log.architecture.json) 的元件、邊界、連線或 views。
+1. 編輯 [`family-health-note.architecture.json`](./family-health-note.architecture.json) 的元件、邊界、連線或 views。
 2. 重新執行 `bash scripts/archify-architecture.sh`。
 3. 在瀏覽器檢查 HTML，並確認 `git diff --check` 通過。
 

@@ -1,7 +1,7 @@
 """
 檔案用途：以 FastAPI TestClient 驗證 /health、/parse-transcript、/parse-audio 端點與音檔邊界。
 所在層：python-sidecar/tests API 整合測試層。
-主要關聯：jiajian_voice_sidecar.app、jiajian_voice_sidecar.stt。
+主要關聯：family_health_note_voice_sidecar.app、family_health_note_voice_sidecar.stt。
 """
 
 from __future__ import annotations
@@ -13,11 +13,11 @@ from typing import Any
 
 import anyio
 import httpx
+from family_health_note_ai_eval.guardrails import Locale
 from fastapi.testclient import TestClient
-from jiajian_ai_eval.guardrails import Locale
 
-from jiajian_voice_sidecar.app import create_app
-from jiajian_voice_sidecar.stt import MAX_AUDIO_BYTES, DisabledSttProvider
+from family_health_note_voice_sidecar.app import create_app
+from family_health_note_voice_sidecar.stt import MAX_AUDIO_BYTES, DisabledSttProvider
 
 SYNTHETIC_PATIENT = "00000000-0000-4000-8000-000000000001"
 
@@ -44,7 +44,7 @@ def test_health_explicitly_reports_db_write_disabled() -> None:
     assert resp.status_code == 200
     assert resp.json() == {
         "status": "ok",
-        "service": "jiajian-voice-sidecar",
+        "service": "family-health-note-voice-sidecar",
         "db_write_enabled": False,
     }
 

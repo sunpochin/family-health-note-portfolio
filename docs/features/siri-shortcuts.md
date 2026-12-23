@@ -21,7 +21,7 @@ Siri／捷徑 App／Spotlight 執行意圖（OpenBloodPressureRecordIntent／Ope
         │ perform()：只呼叫 SiriShortcutRouter.shared.request(.bloodPressure | .medication)
 SiriShortcutRouter.swift（冷啟動時先暫存；AppBridgeViewController.capacitorDidLoad() 之後才投遞）
         │ ApplicationDelegateProxy.application(open:) → capacitorOpenURL → AppPlugin 的 appUrlOpen（retainUntilConsumed）
-        │ 固定網址：jia-jian-log://record/blood-pressure ｜ jia-jian-log://record/medication
+        │ 固定網址：family-health-note://record/blood-pressure ｜ family-health-note://record/medication
 nativeAuth.ts exchangeNativeAuthCallback（URL 單一入口：OAuth → Siri 捷徑 → https app link）
         │ nativeShortcuts.handleNativeShortcutUrl（白名單解析；getLaunchUrl 認領但不投遞）
 nativeShortcuts 的記憶體訂閱（外殼未就緒時暫存最新一個，2 分鐘過期）
@@ -36,7 +36,7 @@ NativeShortcutNavigator（只在登入、同意、對象解析完成後的外殼
 
 | 決策 | 理由 |
 | --- | --- |
-| 沿用既有 `jia-jian-log://` scheme 與 `appUrlOpen`（不新增 Capacitor plugin） | issue touch point 指定；URL 單一入口的「一個網址只被一條路徑處理」結構保證延續（OAuth → 捷徑 → https）。不新增 npm 依賴、不影響 `cap sync` 漂移守門（#815）。 |
+| 沿用既有 `family-health-note://` scheme 與 `appUrlOpen`（不新增 Capacitor plugin） | issue touch point 指定；URL 單一入口的「一個網址只被一條路徑處理」結構保證延續（OAuth → 捷徑 → https）。不新增 npm 依賴、不影響 `cap sync` 漂移守門（#815）。 |
 | 網址正規化後必須**逐字等於**兩個固定網址 | 自訂 scheme 任何 App／網頁都能呼叫（Simulator 用 `simctl openurl` 從外部送入時，iOS 曾先跳「要用 Family Health Note 開啟嗎？」確認，但不保證每次都跳）。query、fragment、帳密、port、結尾斜線、多餘路徑一次全擋；這個入口因此只能做「開畫面」。 |
 | 原生端先暫存、`capacitorDidLoad()` 後才投遞 | 冷啟動時 `perform()` 可能比 Capacitor bridge 先跑，那時 `AppPlugin` 還沒註冊 NotificationCenter 觀察者，通知會掉在地上。`capacitorDidLoad()` 時 `AppPlugin` 已載入，事件以 `retainUntilConsumed` 保留到 JS listener 註冊。用 `weak` 引用 bridge：iOS 回收 scene 重建 bridge 時，請求會等新 bridge。 |
 | 用記憶體訂閱，不 `location.assign` 重新載入 | 重新載入會丟掉畫面上未存的草稿、冷啟動多載入一次，也會讓 reload 後重放。照護頁內切區塊不丟草稿（各區塊常駐掛載、只用 `hidden` 切換）。 |
@@ -75,8 +75,8 @@ NativeShortcutNavigator（只在登入、同意、對象解析完成後的外殼
 - **多位對象時多一步，而看護帳號幾乎都是多位**：每個帳號都有自己的一筆 patient（`auth.ts` 強制保留本人），所以一位看護照顧一位家人時，對象選擇器裡就是 2 位，語音喚起幾乎一定停在今天頁並顯示提示；「直接開到血壓輸入」主要服務只有本人一筆的帳號。這是 AGENTS.md § 3.5 與 issue「多位病人時停在選擇畫面，不用語音猜病人」的字面結果，但會讓主要使用情境（看護幫長輩記）少省一步。若 owner 想改成「多位時開到上次使用的對象」，改 `resolveNativeShortcutAction` 一處即可，但那就是用「上次選的人」猜，須先決定是否接受。目前也沒有「選好後自動接續剛才的語音請求」。
 - Siri 語音辨識本身（說出口 → 辨識成這個意圖）與印尼文／中文口語觸發詞的辨識率，Simulator 無法驗證，見下方 owner 清單。
 - iOS 15 裝置沒有這個功能（框架不存在）。設計上 App 其餘功能不受影響（weak link ＋ `@available`），但本機模擬器最低只有 iOS 26，**沒有在 iOS 15 執行環境實測**；有 iOS 15 裝置時請確認 App 能正常啟動。
-- Android 沒有對應，也不會誤觸發：`AndroidManifest.xml` 的 intent-filter 只註冊 `jia-jian-log://auth/callback`，這兩個網址進不到 Android App。
-- iOS 的 `Info.plist` 註冊的是整個 `jia-jian-log` scheme（不分 host），所以任何 `jia-jian-log://…` 都會送到 JS；是否被處理完全由 `parseNativeShortcutLink`／`parseNativeAuthCallback` 的白名單決定。
+- Android 沒有對應，也不會誤觸發：`AndroidManifest.xml` 的 intent-filter 只註冊 `family-health-note://auth/callback`，這兩個網址進不到 Android App。
+- iOS 的 `Info.plist` 註冊的是整個 `family-health-note` scheme（不分 host），所以任何 `family-health-note://…` 都會送到 JS；是否被處理完全由 `parseNativeShortcutLink`／`parseNativeAuthCallback` 的白名單決定。
 
 ## 驗收清單
 

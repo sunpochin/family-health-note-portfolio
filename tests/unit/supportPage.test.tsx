@@ -46,7 +46,7 @@ for (const locale of ['zh', 'id', 'en'] as const) {
   test(`${locale}: /support 渲染聯絡管道、FAQ 與隱私／刪帳入口且不含真實 email`, () => {
     const html = renderSupport(locale)
     expect(html).toContain(EXPECTED_HEADING[locale])
-    expect(html).toContain('https://github.com/sunpochin/jia-jian-log/issues')
+    expect(html).toContain('https://github.com/sunpochin/family-health-note/issues')
     expect(html).toContain('https://sunpochin.github.io/')
     expect(html).toContain('href="/privacy"')
     expect(html).toContain('href="/terms"')

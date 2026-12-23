@@ -8,7 +8,7 @@
 
 狀態：2026-10-10 已實作於功能分支，待 PR 審查與 staging 驗證；尚未發布。本文的數值與讀數都是虛構示例。
 
-實作追蹤：[issue #1258](https://github.com/sunpochin/jia-jian-log/issues/1258)。以 PR 審查與驗證結果為交付依據。
+實作追蹤：[issue #1258](https://github.com/sunpochin/family-health-note/issues/1258)。以 PR 審查與驗證結果為交付依據。
 
 ## 為什麼做與醫囑邊界
 
@@ -121,7 +121,7 @@
 
 ## 畫面層次與可讀性優化（UI/UX Readability）
 
-為解決看護與家屬於小螢幕或高解析度桌面檢視時「資訊淹沒、重要條件看不清」之問題，依 `ui-ux-pro-max` 與 `design-system/jia-jian-log/MASTER.md` 指引進行以下介面優化：
+為解決看護與家屬於小螢幕或高解析度桌面檢視時「資訊淹沒、重要條件看不清」之問題，依 `ui-ux-pro-max` 與 `design-system/family-health-note/MASTER.md` 指引進行以下介面優化：
 
 1. **資訊層級重構（MedicationHoldDose）**：
    - 依「15 秒原則」將最關鍵的「醫囑暫停條件、最新量測讀數、判定結論徽章、核心操作（確認暫停／記錄服用）」整合為高對比臨床判讀區塊，置於卡片核心。

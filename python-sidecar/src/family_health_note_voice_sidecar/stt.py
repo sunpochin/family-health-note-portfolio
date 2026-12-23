@@ -1,6 +1,6 @@
 """
 檔案用途：定義可插拔語音轉文字介面（SpeechToTextProvider）與記憶體級音檔大小／MIME 邊界守門。
-所在層：python-sidecar/src/jiajian_voice_sidecar 音訊轉接層；零磁碟留存、零原文日誌。
+所在層：python-sidecar/src/family_health_note_voice_sidecar 音訊轉接層；零磁碟留存、零原文日誌。
 主要關聯：app.py、docs/product/voice-care-python-sidecar.md。
 """
 
@@ -10,7 +10,7 @@ import os
 from typing import Protocol
 
 import httpx
-from jiajian_ai_eval.guardrails import Locale
+from family_health_note_ai_eval.guardrails import Locale
 
 # 僅接受常見行動端錄音 MIME 類型，並限制單次上傳上限為 10 MB（約數分鐘語音），
 # 防止大檔撐爆記憶體或上傳非音訊檔案。

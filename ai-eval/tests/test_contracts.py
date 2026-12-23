@@ -1,14 +1,14 @@
 """
 檔案用途：驗證 contracts.py 對藥袋草稿清洗、數值邊界、姓名去識別化與病人歸屬比對的單元測試。
 所在層：ai-eval/tests 單元測試層。
-主要關聯：jiajian_ai_eval.contracts、supabase/functions/medication-ai-draft/medicationAiDraft.ts。
+主要關聯：family_health_note_ai_eval.contracts、supabase/functions/medication-ai-draft/medicationAiDraft.ts。
 """
 
 from __future__ import annotations
 
 import json
 
-from jiajian_ai_eval.contracts import (
+from family_health_note_ai_eval.contracts import (
     MAX_DRAFT_ITEMS,
     MAX_FREEFORM_LENGTH,
     MedicationDraftItem,

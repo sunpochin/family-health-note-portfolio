@@ -53,7 +53,7 @@ const PENDING_UNREACHABLE_GAP_RESET_MS = 15 * 60_000
 
 // 跨分頁的補送鎖名稱（Web Locks API）。兩個分頁各自讀到 notified: false 就會對同一筆各送一次通知請求：
 // 伺服器帳本（ADR-007）會去重，家人不會收到兩則，但每個分頁都會短暫顯示「正在同步」、多打一倍請求（issue #1138）。
-const FLUSH_LOCK_NAME = 'jia-jian.pending-blood-pressure.flush'
+const FLUSH_LOCK_NAME = 'family-health-note.pending-blood-pressure.flush'
 
 const NO_RECORDS: PendingBloodPressureRecord[] = []
 /** 瀏覽器分頁在前景嗎；沒有 document（原生殼以外的測試環境）當成在前景。 */

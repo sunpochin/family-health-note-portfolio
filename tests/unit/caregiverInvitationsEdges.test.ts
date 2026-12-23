@@ -4,6 +4,7 @@
 主要關聯：src/lib/caregiverInvitations.ts、CaregiverInvitationManagement、加入邀請頁與 caregiver RPC。
 */
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
+import { asPatientId } from '../../src/types/ids'
 
 let rpcResponse: { data: unknown; error: unknown } = { data: null, error: null }
 let functionResponse: { data: unknown; error: unknown } = { data: null, error: null }
@@ -153,7 +154,7 @@ describe('caregiver invitation edge paths', () => {
 
   test('accepts valid email invitation responses and supplies a normalized email fallback', async () => {
     functionResponse = { data: { emailStatus: 'sent', invitation: { invitationId: 'i2', token: validToken, expiresAt: '2026-09-20T00:00:00Z' } }, error: null }
-    await expect(createCaregiverInvitationWithEmail('p1', '  CARE@EXAMPLE.COM  ', true, true)).resolves.toEqual({
+    await expect(createCaregiverInvitationWithEmail(asPatientId('p1'), '  CARE@EXAMPLE.COM  ', true, true)).resolves.toEqual({
       invitationId: 'i2',
       token: validToken,
       expiresAt: '2026-09-20T00:00:00Z',
@@ -163,27 +164,27 @@ describe('caregiver invitation edge paths', () => {
     expect(functionCalls[0]).toEqual({ name: 'send-invitation-email', options: { body: { kind: 'caregiver', patientId: 'p1', invitedEmail: 'CARE@EXAMPLE.COM', canRecord: true, canManageMedication: true } } })
 
     functionResponse = { data: { emailStatus: 'failed', invitation: { invitationId: 'i3', token: validToken, expiresAt: '2026-09-20T00:00:00Z', invitedEmail: 'other@example.com' } }, error: null }
-    await expect(createCaregiverInvitationWithEmail('p1', 'care@example.com', false, false)).resolves.toMatchObject({ invitedEmail: 'other@example.com', emailStatus: 'failed' })
+    await expect(createCaregiverInvitationWithEmail(asPatientId('p1'), 'care@example.com', false, false)).resolves.toMatchObject({ invitedEmail: 'other@example.com', emailStatus: 'failed' })
   })
 
   test('rejects invalid email input and malformed Function responses', async () => {
-    await expect(createCaregiverInvitationWithEmail('p1', '  ', true, false)).rejects.toThrow('Valid Google email')
-    await expect(createCaregiverInvitationWithEmail('p1', 'not-an-email', true, false)).rejects.toThrow('Valid Google email')
+    await expect(createCaregiverInvitationWithEmail(asPatientId('p1'), '  ', true, false)).rejects.toThrow('Valid Google email')
+    await expect(createCaregiverInvitationWithEmail(asPatientId('p1'), 'not-an-email', true, false)).rejects.toThrow('Valid Google email')
 
     const functionError = new Error('function failed')
     functionResponse = { data: null, error: functionError }
-    await expect(createCaregiverInvitationWithEmail('p1', 'care@example.com', true, false)).rejects.toBe(functionError)
+    await expect(createCaregiverInvitationWithEmail(asPatientId('p1'), 'care@example.com', true, false)).rejects.toBe(functionError)
 
     for (const data of [null, { invitation: { invitationId: 'i', token: 'short', expiresAt: 'date' }, emailStatus: 'sent' }, { invitation: { invitationId: 'i', token: validToken, expiresAt: 'date' }, emailStatus: 'unknown' }]) {
       functionResponse = { data, error: null }
-      await expect(createCaregiverInvitationWithEmail('p1', 'care@example.com', true, false)).rejects.toThrow()
+      await expect(createCaregiverInvitationWithEmail(asPatientId('p1'), 'care@example.com', true, false)).rejects.toThrow()
     }
   })
 
   test('maps invitation lists and pending lists, including nullable audit fields', async () => {
-    rpcResponse = { data: [validInvitationRow], error: null }
+    rpcResponse = { data: [validInvitationRow, { ...validInvitationRow, invitation_id: 'bad', patient_id: '   ' }], error: null }
     await expect(fetchCaregiverInvitations()).resolves.toEqual([{
-      invitationId: 'i1', patientId: 'p1', patientDisplayName: '照護對象', invitedEmail: 'care@example.com', status: 'accepted',
+      invitationId: 'i1', patientId: asPatientId('p1'), patientDisplayName: '照護對象', invitedEmail: 'care@example.com', status: 'accepted',
       canRecord: true, canManageMedication: false, requestedEmail: 'helper@example.com', accessActive: true,
       createdAt: '2026-09-09T00:00:00Z', expiresAt: '2026-09-16T00:00:00Z', acceptedAt: '2026-09-09T01:00:00Z', revokedAt: null,
     }])
@@ -196,7 +197,7 @@ describe('caregiver invitation edge paths', () => {
     await requestPendingCaregiverInvitation('i1')
     await approveCaregiverInvitation('i1')
     await revokeCaregiverInvitation('i1')
-    await revokeCaregiverAccess('p1', 'care@example.com')
+    await revokeCaregiverAccess(asPatientId('p1'), 'care@example.com')
     expect(rpcCalls).toEqual([
       { name: 'request_caregiver_invitation_by_id', args: { p_invitation_id: 'i1' } },
       { name: 'approve_caregiver_invitation', args: { p_invitation_id: 'i1' } },
@@ -211,7 +212,7 @@ describe('caregiver invitation edge paths', () => {
     await expect(requestPendingCaregiverInvitation('i1')).rejects.toBe(failure)
     await expect(approveCaregiverInvitation('i1')).rejects.toBe(failure)
     await expect(revokeCaregiverInvitation('i1')).rejects.toBe(failure)
-    await expect(revokeCaregiverAccess('p1', 'care@example.com')).rejects.toBe(failure)
+    await expect(revokeCaregiverAccess(asPatientId('p1'), 'care@example.com')).rejects.toBe(failure)
   })
 
   test('validates and hashes caregiver/patient tokens before protected RPCs', async () => {

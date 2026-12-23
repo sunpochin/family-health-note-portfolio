@@ -2,10 +2,113 @@
 檔案用途：公開作品集 README 原稿，讓訪客先看到產品、AI/Python 系統實力、合成畫面與閱讀入口。
 所在層：scripts/portfolio；build.ts 將本檔複製到公開輸出根目錄。
 主要關聯：scripts/portfolio/build.ts、docs/architecture/portfolio-walkthrough.md、docs/architecture/ai-native-engineering.md、docs/operations/portfolio-pipeline.md。
-為什麼：長篇工程說明集中於導讀；本檔只使用公開輸出內的路徑，避免下次匯出覆蓋人工整理或引入私有連結。
+為什麼：採單檔繁體中文在前、完整英文在後並附頂部頁內錨點跳轉（不拆兩檔），讓台灣面試官打開首頁即見中文、英文讀者一鍵跳到 #english；長篇工程說明集中於導讀，本檔只使用公開輸出內的路徑，避免下次匯出覆蓋人工整理或引入私有連結。
 -->
 
 # 家健錄 Family Health Note
+
+[繁體中文](#繁體中文) · [English](#english)
+
+<p align="center">
+  <img src="public/pwa-screenshot-narrow.png" alt="繁體中文每日照護介面示意，使用虛構展示資料" width="220">
+  <img src="public/pwa-screenshot-narrow-en.png" alt="English daily-care illustration with fictional demo readings" width="220">
+</p>
+
+*以上為固定虛構資料產生的介面示意；完整互動請啟動本機 Demo。 / Illustrative screens generated from fixed fictional data. Run the Demo to explore the interactive app.*
+
+## 繁體中文
+
+**共享照護筆記與 AI-Native 照護平台：讓看護好記錄、家屬看懂變化，回診時帶著整理好的事實與問題。**
+
+核心技術棧：**TypeScript · Python 3.12+ · React 18 · FastAPI · Pydantic v2 · Supabase (PostgreSQL RLS) · Gemini Multimodal · uv / pytest / mypy (strict) · Bun / Playwright**，提供繁體中文、印尼文與英文介面。
+
+> **淨化公開作品集版本（Sanitized portfolio edition）。** 本倉庫為使用虛構展示資料的精選原始碼快照。本機 Web Demo、離線 Python AI 安全評測套件（`ai-eval`）與無狀態 FastAPI 語音 Sidecar（`python-sidecar`）皆可在無私有憑證下於本機執行；資料庫 migration、維運型 Edge Functions 與 iOS／Android 原生專案未包含於公開快照。
+
+[本機體驗 Demo](#本機體驗-demo-與離線驗證-python-ai-套件) · [AI 系統與 Python 工程](#ai-系統與-python-工程實作) · [系統架構](docs/architecture/overview.md) · [AI-Native 工程](docs/architecture/ai-native-engineering.md) · [工程導讀](docs/architecture/portfolio-walkthrough.md)
+
+### AI 系統與 Python 工程實作
+
+1. **具硬護欄的多模態 LLM 整合。** 正式藥袋辨識模組（[medicationAiDraft.ts](supabase/functions/medication-ai-draft/medicationAiDraft.ts)）強制執行 `0.5–9`（間距 `0.5`）劑量驗證、劑型白名單、後置病人姓名去識別化、`patient_id` 往返綁定與靜態白名單失敗日誌（`45s` 逾時，零原始錯誤訊息外洩）。詳見 [AI 邊界](docs/architecture/ai-boundaries.md) 與 [AI-Native 工程](docs/architecture/ai-native-engineering.md)。
+2. **跨語言 AI 安全評測（`ai-eval/`）。** 離線優先的 Python 3.12+ 評測套件（`uv`、`Pydantic v2`、`httpx`、`pytest`、`ruff`、`mypy --strict`），內含 32 題合成多模態 Golden Dataset 與原始碼解析一致性測試（`test_source_parity.py`），只要 Python 的 Prompt／Schema／護欄與 TypeScript 出現漂移即會阻擋 CI。詳見 [ai-eval](ai-eval/README.md) 與 [評測套件指南](docs/operations/ai-eval-harness.md)。
+3. **無狀態 FastAPI 語音 Sidecar（`python-sidecar/`）。** 零資料庫寫入的 FastAPI 微服務（強制 `human_review_required: true`、音訊僅保留於記憶體、共用三語非醫療器材與 Prompt Injection 防護），並透過 `test_openapi_parity.py` 驗證即時 OpenAPI → TypeScript 型別一致性。詳見 [python-sidecar](python-sidecar/README.md) 與 [Sidecar 設計](docs/product/voice-care-python-sidecar.md)。
+4. **以病人隔離的 `pgvector` 混合檢索基準與去識別除錯案例。** 純 Python 參數化 DDL／查詢驗證腳本（[pgvector_benchmark.py](ai-eval/src/family_health_note_ai_eval/pgvector_benchmark.py)，磁碟零 `.sql`／`.csv` 檔），對照全域 HNSW 後置過濾（Recall Starvation）與 `WHERE patient_id = %s` 前置過濾 + `tsvector` GIN RRF 混合檢索（[基準現況與兩行 Docker 重現](ai-eval/benchmarks/2026-12-pgvector-hybrid-prefilter.md)），並附兩份去識別的正式環境與評測除錯案例研究（[ai-debugging-case-study.md](docs/architecture/ai-debugging-case-study.md)）。
+
+#### 已驗證 32 題合成基準測試（`ai-eval`，雲端 vs 地端 VLM）
+
+實測於 32 題合成藥袋 Golden Dataset（[完整報告與 M4 Pro 吞吐數據](ai-eval/benchmarks/2026-12-gemini-vs-local-vlm.md)）：
+
+| 模型 / 設定 | 通過數 | Fatal 率 | Major 率 | JSON 合法率 | 延遲 p50 / p95 | 總 Tokens | 核心工程發現 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `gemini-4-hydrogen`（預設） | 26/32 | 3.12% | 15.62% | 100.00% | 3174 / 5106 ms | 50,316 | 基線（含 `17,716` thinking tokens） |
+| `gemini-4-hydrogen`（`thinkingBudget=0`, `maxOutput=512`） | 21/32 | 0.00% | 34.38% | **75.00%** | 2571 / 3415 ms | 42,940 | 抓出隱藏陷阱：thinking tokens 計入 `512` 上限，造成 25% JSON 被截斷 |
+| `gemini-3.5-flash-lite`（`maxOutput=512`） | 18/32 | **0.00%** | 43.75% | **100.00%** | **709 / 1203 ms** | **20,366** | **p50 延遲 -77.7%、tokens -59.5%、0% Fatal**（下一步優化 Prompt） |
+| 地端 `qwen2.5vl:7b`（Ollama） | 16/32 | 31.25% | 31.25% | 100.00% | 2387 / 7777 ms | 20,999 | 量化地端 7B 模型在中印混雜藥袋上的能力上限 |
+
+### 解決什麼照護問題
+
+| 對象 | 日常任務 |
+| --- | --- |
+| 看護 | 在手機上用熟悉的語言記錄生命徵象、用藥與照護事件 |
+| 家屬 | 追蹤每位照護對象的趨勢、藥單變更與待辦照護任務 |
+| 回診準備 | 帶著結構化的紀錄事實與待問問題與醫師討論 |
+
+本系統只協助整理事實與提問，**不診斷、不建議調藥**。
+
+### 三個核心產品與安全設計決策
+
+1. **病人身分即資料邊界。** 所有健康紀錄、快取與草稿都歸屬於明確的 `patient_id`；完整系統透過 Supabase RLS 強制執行存取控制。[授權設計](docs/architecture/auth-and-rls.md) · [資料模型](docs/architecture/data-model.md) · [ADR-014](docs/adr/014-ai-data-rag-and-on-device-boundaries.md)
+2. **保存紀錄與送出通知是兩個獨立結果。** 通知失敗不會撤銷已保存的量測數值，重試路徑也處理不確定送達與重複寫入問題。[生命徵象](docs/features/vitals.md) · [通知機制](docs/features/notifications.md)
+3. **照護流程需要跨語言與交接。** 型別安全的三語文字與規則式就診前摘要，將每日紀錄串接到家屬檢視與回診溝通。[多語檢查](tests/unit/i18n.test.ts) · [就診前摘要](docs/features/pre-visit-brief.md)
+
+### 本機體驗 Demo 與離線驗證 Python AI 套件
+
+請使用 [.bun-version](.bun-version) 釘選的 Bun 版本，以及 Python 3.12+ 搭配 `uv`：
+
+```bash
+# 1. Web Demo（虛構病人、瀏覽器本機儲存，無須設定 Supabase）
+bun install && bun run dev   # http://localhost:5100/demo
+
+# 2. Python AI 安全評測 + TypeScript 原始碼一致性測試（100% 離線、零 API 費用）
+(cd ai-eval && uv sync --frozen && uv run ruff check . && uv run mypy src tests && uv run pytest -v && uv run family-health-note-eval --format markdown)
+
+# 3. 無狀態 FastAPI 語音 Sidecar + OpenAPI 一致性測試
+(cd python-sidecar && uv sync --frozen && uv run ruff check . && uv run mypy src tests && uv run pytest -v && uv run family-health-note-voice-openapi --check)
+
+# 4. 離線檢查 pgvector + tsvector 病人前置過濾 SQL 與 Recall Starvation（無須資料庫）
+(cd ai-eval && uv run python -m family_health_note_ai_eval.pgvector_benchmark --dry-run-sql)
+```
+
+**後端範圍限制：** 將本應用指向空白 Supabase 專案無法直接運作完整系統。資料庫 migration、RLS policy、RPC 與維運型 Edge Functions 均未包含於公開快照；本快照提供純共用契約與離線 Python AI 套件，後端設計文件位於 `docs/`。
+
+### 依興趣選擇閱讀入口
+
+| 想了解的主題 | 推薦入口 |
+| --- | --- |
+| AI 系統、評測與跨語言一致性 | [AI-Native 工程](docs/architecture/ai-native-engineering.md) · [除錯案例研究](docs/architecture/ai-debugging-case-study.md) · [ai-eval](ai-eval/README.md) · [python-sidecar](python-sidecar/README.md) · [VLM 基準報告](ai-eval/benchmarks/2026-12-gemini-vs-local-vlm.md) · [pgvector 基準報告](ai-eval/benchmarks/2026-12-pgvector-hybrid-prefilter.md) |
+| 系統架構與權衡取捨 | [架構總覽](docs/architecture/overview.md) → [工程導讀](docs/architecture/portfolio-walkthrough.md) |
+| 病人授權與 AI 資料邊界 | [Auth 與 RLS](docs/architecture/auth-and-rls.md) → [ADR-014](docs/adr/014-ai-data-rag-and-on-device-boundaries.md) |
+| 產品行為設計 | [醫療軌跡](docs/features/medical-trajectory.md) · [就診前摘要](docs/features/pre-visit-brief.md) |
+| 實作程式碼與驗證 | [功能模組](src/features/) · [資料轉接與規則](src/lib/) · [單元測試](tests/unit/) |
+
+### 公開快照範圍與開發驗證
+
+公開匯出管線以白名單（allowlist）為基礎，會替換私有識別資訊並排除維運檔案與私有測試相依。快照範圍與驗證限制詳見 [工程導讀（snapshot boundaries）](docs/architecture/portfolio-walkthrough.md#snapshot-boundaries)。
+
+```bash
+bun run lint
+bun run test:unit
+bun run build
+```
+
+`test:unit` 使用 `bun test --isolate`，其餘可用腳本列於 [package.json](package.json)。`CHANGELOG.md` 內的連結可能指向私有原始碼倉庫；該檔案保留供 App 內版本更新說明頁使用。
+
+### 授權條款
+
+MIT — 見 [LICENSE](LICENSE)。
+
+---
+
+## English
 
 **A shared care notebook & AI-native care platform: quick daily records for caregivers, clear trends and visit preparation for families.**
 
@@ -13,22 +116,16 @@ Built with **TypeScript · Python 3.12+ · React 18 · FastAPI · Pydantic v2 ·
 
 > **Sanitized portfolio edition.** This is a curated source snapshot with fictional demo data. The local web Demo, offline Python AI evaluation suite (`ai-eval`), and stateless FastAPI voice sidecar (`python-sidecar`) run locally without private credentials; database migrations, operational Edge Functions, and native iOS/Android shells are omitted.
 
-[Try the local Demo](#try-the-local-demo) · [AI Systems & Python](#ai-systems--python-engineering) · [Architecture](docs/architecture/overview.md) · [AI-Native Engineering](docs/architecture/ai-native-engineering.md) · [Engineering walkthrough](docs/architecture/portfolio-walkthrough.md)
+[繁體中文](#繁體中文) · [Try the local Demo](#try-the-local-demo--verify-python-ai-suites) · [AI Systems & Python](#ai-systems--python-engineering) · [Architecture](docs/architecture/overview.md) · [AI-Native Engineering](docs/architecture/ai-native-engineering.md) · [Engineering walkthrough](docs/architecture/portfolio-walkthrough.md)
 
-<p align="center">
-  <img src="public/pwa-screenshot-narrow-en.png" alt="English daily-care illustration with fictional demo readings" width="220">
-  <img src="public/pwa-screenshot-narrow.png" alt="Traditional Chinese daily-care illustration with fictional demo readings" width="220">
-</p>
-
-*Illustrative screens generated from fixed fictional data. Run the Demo to explore the interactive app.*
-
-## AI Systems & Python Engineering
+### AI Systems & Python Engineering
 
 1. **Multimodal LLM Integration with Hard Guardrails.** Production Gemini medication-bag extraction ([medicationAiDraft.ts](supabase/functions/medication-ai-draft/medicationAiDraft.ts)) enforces `0.5–9` step-`0.5` dose validation, dosage-form whitelisting, post-hoc patient-name redaction, `patient_id` round-trip binding, and static-allowlist failure logging (`45s` timeout, zero raw error-message leakage). See [AI boundaries](docs/architecture/ai-boundaries.md) and [AI-Native Engineering](docs/architecture/ai-native-engineering.md).
 2. **Cross-Language AI Safety Evaluation (`ai-eval/`).** Offline-first Python 3.12+ harness (`uv`, `Pydantic v2`, `httpx`, `pytest`, `ruff`, `mypy --strict`) with a 32-case synthetic multimodal Golden Dataset and source-parsing parity tests (`test_source_parity.py`) that fail CI whenever Python prompt/schema/guardrails drift from TypeScript. See [ai-eval](ai-eval/README.md) and [Eval Harness Guide](docs/operations/ai-eval-harness.md).
 3. **Stateless FastAPI Voice Sidecar (`python-sidecar/`).** Zero-DB-write FastAPI microservice (`human_review_required: true`, in-memory-only audio, shared trilingual Non-SaMD & prompt-injection guardrails) with live OpenAPI → TypeScript type parity (`test_openapi_parity.py`). See [python-sidecar](python-sidecar/README.md) and [Sidecar Design](docs/product/voice-care-python-sidecar.md).
+4. **Patient-Scoped `pgvector` Hybrid Retrieval Benchmark & De-Identified Debugging Cases.** Pure-Python parameterized DDL/query harness ([pgvector_benchmark.py](ai-eval/src/family_health_note_ai_eval/pgvector_benchmark.py), zero `.sql`/`.csv` files on disk) comparing global HNSW post-filter Recall Starvation against `WHERE patient_id = %s` pre-filter + `tsvector` GIN RRF ([benchmark status & 2-line Docker repro](ai-eval/benchmarks/2026-12-pgvector-hybrid-prefilter.md)), paired with two de-identified production/eval debugging studies ([ai-debugging-case-study.md](docs/architecture/ai-debugging-case-study.md)).
 
-### Verified 32-Case Synthetic Benchmark (`ai-eval`, Cloud vs Local VLM)
+#### Verified 32-Case Synthetic Benchmark (`ai-eval`, Cloud vs Local VLM)
 
 Measured on the 32-case synthetic medication Golden Dataset ([full report & M4 Pro throughput](ai-eval/benchmarks/2026-12-gemini-vs-local-vlm.md)):
 
@@ -39,7 +136,7 @@ Measured on the 32-case synthetic medication Golden Dataset ([full report & M4 P
 | `gemini-3.5-flash-lite` (`maxOutput=512`) | 18/32 | **0.00%** | 43.75% | **100.00%** | **709 / 1203 ms** | **20,366** | **-77.7% p50 latency, -59.5% tokens, 0% Fatal** (Prompt tuning next) |
 | Local `qwen2.5vl:7b` (Ollama) | 16/32 | 31.25% | 31.25% | 100.00% | 2387 / 7777 ms | 20,999 | Quantified local 7B ceiling on mixed `zh`/`id` labels |
 
-## What it helps people do
+### What it helps people do
 
 | For | Everyday task |
 | --- | --- |
@@ -49,13 +146,13 @@ Measured on the 32-case synthetic medication Golden Dataset ([full report & M4 P
 
 The app organizes facts and questions; it does not diagnose or recommend medication changes.
 
-## Three core product & security decisions
+### Three core product & security decisions
 
 1. **Patient identity is a data boundary.** Health records, caches and drafts belong to an explicit `patient_id`; the full system enforces access through Supabase RLS. [Authorization design](docs/architecture/auth-and-rls.md) · [Data model](docs/architecture/data-model.md) · [ADR-014](docs/adr/014-ai-data-rag-and-on-device-boundaries.md)
 2. **Saving a record and delivering a notification are separate outcomes.** Notification failures do not undo saved readings, and retry paths account for uncertain delivery and duplicate writes. [Vitals](docs/features/vitals.md) · [Notifications](docs/features/notifications.md)
 3. **Care has to cross languages and handoffs.** Typed trilingual text and a rule-based pre-visit brief connect daily records to family review. [i18n checks](tests/unit/i18n.test.ts) · [Pre-visit brief](docs/features/pre-visit-brief.md)
 
-## Try the local Demo & Verify Python AI Suites
+### Try the local Demo & Verify Python AI Suites
 
 Use the Bun version pinned in [.bun-version](.bun-version) and Python 3.12+ with `uv`:
 
@@ -64,31 +161,28 @@ Use the Bun version pinned in [.bun-version](.bun-version) and Python 3.12+ with
 bun install && bun run dev   # http://localhost:5100/demo
 
 # 2. Python AI Safety Eval + TypeScript Source Parity (100% offline, $0 API cost)
-(cd ai-eval && uv sync --frozen && uv run ruff check . && uv run mypy src tests && uv run pytest -v && uv run jiajian-eval --format markdown)
+(cd ai-eval && uv sync --frozen && uv run ruff check . && uv run mypy src tests && uv run pytest -v && uv run family-health-note-eval --format markdown)
 
 # 3. Stateless FastAPI Voice Sidecar + OpenAPI Parity
-(cd python-sidecar && uv sync --frozen && uv run ruff check . && uv run mypy src tests && uv run pytest -v && uv run jiajian-voice-openapi --check)
+(cd python-sidecar && uv sync --frozen && uv run ruff check . && uv run mypy src tests && uv run pytest -v && uv run family-health-note-voice-openapi --check)
+
+# 4. Offline pgvector + tsvector Patient Pre-Filter SQL & Recall Starvation Check (no DB needed)
+(cd ai-eval && uv run python -m family_health_note_ai_eval.pgvector_benchmark --dry-run-sql)
 ```
 
 **Backend limitation:** pointing the app at an empty Supabase project will not make the full system work. Migrations, database policies, RPCs and operational Edge Functions are omitted. The snapshot includes pure shared contracts and offline Python AI packages; backend design is documented under `docs/`.
 
-## Choose a reading path
+### Choose a reading path
 
 | Interested in | Start here |
 | --- | --- |
-| AI Systems, Eval & Cross-Language Parity | [AI-Native Engineering](docs/architecture/ai-native-engineering.md) · [ai-eval](ai-eval/README.md) · [python-sidecar](python-sidecar/README.md) · [VLM Benchmark](ai-eval/benchmarks/2026-12-gemini-vs-local-vlm.md) |
+| AI Systems, Eval & Cross-Language Parity | [AI-Native Engineering](docs/architecture/ai-native-engineering.md) · [Debugging Case Studies](docs/architecture/ai-debugging-case-study.md) · [ai-eval](ai-eval/README.md) · [python-sidecar](python-sidecar/README.md) · [VLM Benchmark](ai-eval/benchmarks/2026-12-gemini-vs-local-vlm.md) · [pgvector Benchmark](ai-eval/benchmarks/2026-12-pgvector-hybrid-prefilter.md) |
 | System structure and tradeoffs | [Architecture overview](docs/architecture/overview.md) → [Engineering walkthrough](docs/architecture/portfolio-walkthrough.md) |
 | Patient authorization & AI Data Boundaries | [Auth and RLS](docs/architecture/auth-and-rls.md) → [ADR-014](docs/adr/014-ai-data-rag-and-on-device-boundaries.md) |
 | Product behavior | [Medical trajectory](docs/features/medical-trajectory.md) · [Pre-visit brief](docs/features/pre-visit-brief.md) |
 | Implementation and checks | [Feature modules](src/features/) · [Data adapters and rules](src/lib/) · [Unit tests](tests/unit/) |
 
-## 中文摘要
-
-家健錄協助看護用手機記錄每日照護，讓家屬查看趨勢、整理藥單變更與回診問題。介面提供繁中、印尼文、英文；系統只整理事實與提問，不診斷、不建議調藥。
-
-這份公開作品集包含去識別化的前端（React / TypeScript）、AI 安全評測套件（Python `ai-eval/`）、無狀態語音 FastAPI Sidecar（`python-sidecar/`）、線上 Gemini 藥袋草稿純邏輯與設計文件，可直接啟動本機 Demo 並離線驗證雙語言測試。完整後端 migration、維運腳本與原生專案未公開。
-
-## Snapshot scope and development
+### Snapshot scope and development
 
 An allowlist-based export pipeline replaces private identifiers and excludes operational files and private test dependencies. See the [walkthrough](docs/architecture/portfolio-walkthrough.md#snapshot-boundaries) for scope and validation limits.
 
@@ -100,6 +194,6 @@ bun run build
 
 `test:unit` uses `bun test --isolate`. Other available scripts are listed in [package.json](package.json). Links in `CHANGELOG.md` may point to the private source repository; the file is retained for the app's release-notes page.
 
-## License
+### License
 
 MIT — see [LICENSE](LICENSE).

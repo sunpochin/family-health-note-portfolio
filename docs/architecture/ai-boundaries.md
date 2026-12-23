@@ -10,7 +10,7 @@
 
 # 產品內 AI 使用邊界 / AI Boundaries
 
-對應 issue：[#850](https://github.com/sunpochin/jia-jian-log/issues/850)
+對應 issue：[#850](https://github.com/sunpochin/family-health-note/issues/850)
 
 ## 1. 這份文件是什麼、不是什麼
 

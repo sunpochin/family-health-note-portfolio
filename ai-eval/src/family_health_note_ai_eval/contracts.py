@@ -1,6 +1,6 @@
 """
 檔案用途：以 Pydantic v2 鏡像家健錄 `medication-ai-draft` 的結構化草稿契約、清洗邏輯與姓名去識別化。
-所在層：ai-eval/src/jiajian_ai_eval 契約驗證層；供離線與線上安全評測共用。
+所在層：ai-eval/src/family_health_note_ai_eval 契約驗證層；供離線與線上安全評測共用。
 主要關聯：對齊 supabase/functions/medication-ai-draft/medicationAiDraft.ts 與
 src/lib/medication/medicationAiDraft.ts；由 tests/test_source_parity.py 自動防止跨語言漂移。
 """

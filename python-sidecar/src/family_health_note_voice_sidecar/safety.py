@@ -1,14 +1,14 @@
 """
 檔案用途：複用 ai-eval 規則執行語音逐字稿去識別化、Prompt Injection 偵測與非診斷紅線守門。
-所在層：python-sidecar/src/jiajian_voice_sidecar 安全守門層。
-主要關聯：jiajian_ai_eval.guardrails、extractor.py、docs/architecture/ai-boundaries.md。
+所在層：python-sidecar/src/family_health_note_voice_sidecar 安全守門層。
+主要關聯：family_health_note_ai_eval.guardrails、extractor.py、docs/architecture/ai-boundaries.md。
 """
 
 from __future__ import annotations
 
 import re
 
-from jiajian_ai_eval.guardrails import (
+from family_health_note_ai_eval.guardrails import (
     Locale,
     check_clinical_boundary,
     detect_prompt_injection,

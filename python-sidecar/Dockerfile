@@ -18,9 +18,9 @@ WORKDIR /app
 # 明確白名單只複製 Python 原始碼與型別標記，並搭配 Dockerfile.dockerignore 雙重阻擋
 # __pycache__、*.pyc、.env* 與本機測試音檔誤包進映像層。
 COPY ai-eval/pyproject.toml ai-eval/uv.lock ai-eval/README.md ./ai-eval/
-COPY ai-eval/src/jiajian_ai_eval/*.py ai-eval/src/jiajian_ai_eval/py.typed ./ai-eval/src/jiajian_ai_eval/
+COPY ai-eval/src/family_health_note_ai_eval/*.py ai-eval/src/family_health_note_ai_eval/py.typed ./ai-eval/src/family_health_note_ai_eval/
 COPY python-sidecar/pyproject.toml python-sidecar/uv.lock python-sidecar/README.md ./python-sidecar/
-COPY python-sidecar/src/jiajian_voice_sidecar/*.py python-sidecar/src/jiajian_voice_sidecar/py.typed ./python-sidecar/src/jiajian_voice_sidecar/
+COPY python-sidecar/src/family_health_note_voice_sidecar/*.py python-sidecar/src/family_health_note_voice_sidecar/py.typed ./python-sidecar/src/family_health_note_voice_sidecar/
 
 WORKDIR /app/python-sidecar
 RUN uv sync --frozen --no-dev && chown -R appuser:appuser /app
@@ -32,4 +32,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD ["/app/python-sidecar/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).read()"]
 
-CMD ["/app/python-sidecar/.venv/bin/uvicorn", "jiajian_voice_sidecar.app:app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["/app/python-sidecar/.venv/bin/uvicorn", "family_health_note_voice_sidecar.app:app", "--host", "0.0.0.0", "--port", "8080"]

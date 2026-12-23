@@ -1,5 +1,5 @@
 <!--
-檔案用途：家健錄 (JiaJian Log) 相容性圖示（重導向/同步至品牌向量圖示 favicon.svg）。
+檔案用途：家健錄 (Family Health Note) 相容性圖示（重導向/同步至品牌向量圖示 favicon.svg）。
 所在層：public/；防止舊版快取或特定連結讀取 /heart.svg 時出現破圖。
 主要關聯：public/favicon.svg、index.html。
 -->

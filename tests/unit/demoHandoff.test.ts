@@ -37,12 +37,12 @@ describe('demo module handoff', () => {
   })
 
   test('drops unknown module ids instead of trusting whatever is in storage', () => {
-    values.set('jiajianlog.demo-handoff.v1', JSON.stringify({ moduleIds: ['bloodPressure', 'notARealModule'], useCustomTemplate: false }))
+    values.set('family-health-note.demo-handoff.v1', JSON.stringify({ moduleIds: ['bloodPressure', 'notARealModule'], useCustomTemplate: false }))
     expect(readDemoModuleHandoff()?.moduleIds).toEqual(['bloodPressure'])
   })
 
   test('treats an empty or fully-invalid module list as no handoff at all', () => {
-    values.set('jiajianlog.demo-handoff.v1', JSON.stringify({ moduleIds: [], useCustomTemplate: false }))
+    values.set('family-health-note.demo-handoff.v1', JSON.stringify({ moduleIds: [], useCustomTemplate: false }))
     expect(readDemoModuleHandoff()).toBeNull()
   })
 
@@ -54,7 +54,7 @@ describe('demo module handoff', () => {
 
   test('never stores anything beyond module ids and the custom-template flag (no health values)', () => {
     writeDemoModuleHandoff({ moduleIds: ['bloodPressure'], useCustomTemplate: false })
-    const raw = values.get('jiajianlog.demo-handoff.v1')
+    const raw = values.get('family-health-note.demo-handoff.v1')
     const parsed = JSON.parse(raw ?? '{}')
     expect(Object.keys(parsed).sort()).toEqual(['capturedAt', 'moduleIds', 'useCustomTemplate'])
   })

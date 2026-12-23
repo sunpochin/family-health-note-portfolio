@@ -10,7 +10,7 @@ test.use({ viewport: { width: 375, height: 812 } })
 
 test.beforeEach(async ({ page }) => {
   // 為什麼預先略過教學：本檔驗證底欄與門診頁，延遲出現的 tutorial overlay 會讓點擊時序變成無關的 flake。
-  await page.addInitScript(() => localStorage.setItem('jia-jian-log-demo-tutorial', 'true'))
+  await page.addInitScript(() => localStorage.setItem('family-health-note.demo-tutorial', 'true'))
 })
 
 test('shows the five bottom tabs and the visit page sections without horizontal scrolling', async ({ page }) => {

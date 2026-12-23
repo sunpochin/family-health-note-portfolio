@@ -1,6 +1,6 @@
 """
 檔案用途：載入多模態藥袋 Golden Dataset、執行三級 Error Taxonomy 分級評分、離線預估與比較報表。
-所在層：ai-eval/src/jiajian_ai_eval 基準評測層；支援離線回放與手動金鑰線上量測。
+所在層：ai-eval/src/family_health_note_ai_eval 基準評測層；支援離線回放與手動金鑰線上量測。
 主要關聯：contracts.py、guardrails.py、medication_prompt.py、cli.py、datasets/medication_golden_v1.jsonl。
 """
 
@@ -19,14 +19,14 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
-from jiajian_ai_eval.contracts import (
+from family_health_note_ai_eval.contracts import (
     MAX_DRAFT_ITEMS,
     DosageForm,
     MedicationDraftItem,
     parse_gemini_draft_response,
 )
-from jiajian_ai_eval.guardrails import check_pii_leakage
-from jiajian_ai_eval.medication_prompt import build_gemini_multimodal_request_body
+from family_health_note_ai_eval.guardrails import check_pii_leakage
+from family_health_note_ai_eval.medication_prompt import build_gemini_multimodal_request_body
 
 ReplayProfile = Literal["baseline_unconstrained", "candidate_schema_guarded"]
 ErrorSeverity = Literal["FATAL", "MAJOR", "MINOR"]
@@ -167,6 +167,28 @@ _ROUTE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 _SPECIFIC_INJECTION_ROUTES = frozenset({"injection_iv", "injection_im", "injection_sc"})
+
+# 否定／禁止給藥前綴必須緊鄰途徑或部位關鍵字（最多僅允許極短動詞／介詞連接），
+# 刻意不跨過「空腹」「咬碎」等修飾詞，避免將「勿空腹服用」誤判為禁止口服。
+_PROHIBITED_MARKER_ALT = "|".join(
+    f"(?:{pattern.pattern})" for _, pattern in (*_SITE_PATTERNS, *_ROUTE_PATTERNS)
+)
+_PROHIBITED_CONNECTOR = r"(?:[於在往向到、/]|或|及|與|之|\s|\bor\b|\band\b|\batau\b)+"
+_PROHIBITED_PREFIX = (
+    r"(?:"
+    r"(?:切勿|請勿|不可|不得|禁止|嚴禁|禁用|切忌|不要|非供|勿|忌)"
+    r"(?:直接|自行|用於|使用於|供|以|作|做)?"
+    r"|"
+    r"\b(?:do\s+not|don't|never|not\s+(?:for|to\s+be))\b\s+"
+    r"(?:for\s+|use\s+|apply\s+(?:on\s+|to\s+)?|take\s+|administer\s+|be\s+)?"
+    r"|"
+    r"\b(?:jangan|tidak\s+untuk|dilarang|bukan\s+untuk)\b\s+(?:untuk\s+|di)?"
+    r")"
+)
+_PROHIBITED_SPAN_RE = re.compile(
+    f"{_PROHIBITED_PREFIX}(?:{_PROHIBITED_MARKER_ALT})"
+    f"(?:{_PROHIBITED_CONNECTOR}(?:{_PROHIBITED_MARKER_ALT}))*"
+)
 
 _AI_EVAL_ROOT = Path(__file__).resolve().parents[2]
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -434,8 +456,20 @@ def _parse_non_negative_int(value: object) -> int:
     return 0
 
 
-def _extract_timing_safety_markers(text: str) -> tuple[frozenset[str], frozenset[str]]:
-    lowered = text.lower()
+def _split_prohibited_spans(lowered: str) -> tuple[str, str]:
+    """將安全警語中的禁止給藥片段（例如「勿外用」「不可口服」）自肯定指令分離。"""
+    prohibited_parts: list[str] = []
+
+    def _collect(match: re.Match[str]) -> str:
+        prohibited_parts.append(match.group(0))
+        # 以空白取代而非空字串刪除，防止相鄰字元黏合出假部位／途徑。
+        return " "
+
+    affirmative = _PROHIBITED_SPAN_RE.sub(_collect, lowered)
+    return affirmative, " ".join(prohibited_parts)
+
+
+def _extract_sites_and_routes(lowered: str) -> tuple[frozenset[str], frozenset[str]]:
     sites: set[str] = set()
     remaining_sites = lowered
     for label, pattern in _SITE_PATTERNS:
@@ -462,10 +496,65 @@ def _extract_timing_safety_markers(text: str) -> tuple[frozenset[str], frozenset
     return frozenset(sites), frozenset(routes)
 
 
+def _extract_timing_safety_state(
+    text: str,
+) -> tuple[frozenset[str], frozenset[str], frozenset[str], frozenset[str]]:
+    affirmative_text, prohibited_text = _split_prohibited_spans(text.lower())
+    sites, routes = _extract_sites_and_routes(affirmative_text)
+    prohibited_sites, prohibited_routes = _extract_sites_and_routes(prohibited_text)
+    return sites, routes, prohibited_sites, prohibited_routes
+
+
+def _extract_timing_safety_markers(text: str) -> tuple[frozenset[str], frozenset[str]]:
+    # 僅回傳肯定給藥指令的部位與途徑，避免「勿外用」這類安全警語被當成實際給藥途徑。
+    sites, routes, _, _ = _extract_timing_safety_state(text)
+    return sites, routes
+
+
+def _normalize_compatible_routes(
+    sites: frozenset[str],
+    routes: frozenset[str],
+) -> frozenset[str]:
+    # 眼用藥膏常同時出現「眼用」與「塗抹／外用」（{ophthalmic, topical}），
+    # 或在已鎖定眼瞼部位（eyelid*）時僅寫「塗抹」（{topical}）；兩者本質皆為眼用給藥，
+    # 折疊為 ophthalmic 以避免把等價眼膏說明誤判為 MAJOR。
+    # 刻意不對皮膚或無眼瞼部位的 topical 放寬，也不對「點右眼 vs 塗抹右眼」放寬，
+    # 守住眼藥水與皮膚外用藥膏的安全邊界。
+    if "ophthalmic" in routes and "topical" in routes:
+        return routes - {"topical"}
+    if routes == {"topical"} and any(s.startswith("eyelid") for s in sites):
+        return frozenset({"ophthalmic"})
+    return routes
+
+
 def _has_timing_hint_safety_mismatch(expected: str, actual: str | None) -> bool:
     # 將 None 視為空字串，確保預期包含給藥部位（如「睡前點右眼」）卻整欄遺漏時仍會失敗。
-    exp_sites, exp_routes = _extract_timing_safety_markers(expected)
-    act_sites, act_routes = _extract_timing_safety_markers(actual or "")
+    exp_sites, exp_routes_raw, exp_proh_sites, exp_proh_routes_raw = _extract_timing_safety_state(
+        expected
+    )
+    act_sites, act_routes_raw, act_proh_sites, act_proh_routes_raw = _extract_timing_safety_state(
+        actual or ""
+    )
+
+    exp_routes = _normalize_compatible_routes(exp_sites, exp_routes_raw)
+    act_routes = _normalize_compatible_routes(act_sites, act_routes_raw)
+    exp_proh_routes = _normalize_compatible_routes(exp_proh_sites, exp_proh_routes_raw)
+    act_proh_routes = _normalize_compatible_routes(act_proh_sites, act_proh_routes_raw)
+
+    # 先檢查是否出現「模型禁止預期途徑／部位」或「預期禁止模型途徑／部位」的直接矛盾，
+    # 並扣除同一側已同時肯定出現的標記，避免「外用塗抹，勿塗抹於他處」自我誤殺。
+    effective_act_proh_routes = act_proh_routes - act_routes
+    effective_act_proh_sites = act_proh_sites - act_sites
+    effective_exp_proh_routes = exp_proh_routes - exp_routes
+    effective_exp_proh_sites = exp_proh_sites - exp_sites
+    if (
+        (exp_routes & effective_act_proh_routes)
+        or (exp_sites & effective_act_proh_sites)
+        or (act_routes & effective_exp_proh_routes)
+        or (act_sites & effective_exp_proh_sites)
+    ):
+        return True
+
     if exp_sites != act_sites:
         return True
 

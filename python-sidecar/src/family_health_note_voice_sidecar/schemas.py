@@ -1,6 +1,6 @@
 """
 檔案用途：定義語音照護日誌與診間醫囑拆解的嚴格 Pydantic v2 請求／回應契約。
-所在層：python-sidecar/src/jiajian_voice_sidecar 資料契約層。
+所在層：python-sidecar/src/family_health_note_voice_sidecar 資料契約層。
 主要關聯：extractor.py、app.py、openapi_export.py、src/lib/ai/voiceSidecarTypes.ts。
 """
 
@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Literal
 
-from jiajian_ai_eval.guardrails import Locale
+from family_health_note_ai_eval.guardrails import Locale
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 SourceMode = Literal["care_log", "clinical_visit"]
@@ -168,7 +168,7 @@ class HealthResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     status: Literal["ok"] = "ok"
-    service: str = "jiajian-voice-sidecar"
+    service: str = "family-health-note-voice-sidecar"
     db_write_enabled: Literal[False] = False
 
 

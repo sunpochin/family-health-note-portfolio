@@ -36,7 +36,7 @@ Demo 展示資料由 `demoData`／`demoStorage` 的本機虛構資料提供；�
 Demo 模式提供互動式視覺導覽，幫助首次造訪者快速熟悉主要頁面功能：
 
 - **架構與狀態 (`TutorialProvider` & `TutorialOverlay`)**: 全域 Context (`src/components/tutorial/TutorialContext.tsx`) 控制導覽步驟、當前索引與開啟狀態；`TutorialOverlay` 負責全域半透明遮罩、目標元素高亮框、動態指示箭頭與無障礙提示對話框。
-- **初次自動觸發**: 首次進入 Demo 模式時，檢查 `localStorage.getItem('jia-jian-log-demo-tutorial')`；若未儲存紀錄，自動觸發 5 步驟導覽（展示歡迎 -> 每日照護 -> 設定頁重播說明 -> 承接轉換 CTA），完成後將 Key 設為 `'true'`。
+- **初次自動觸發**: 首次進入 Demo 模式時，檢查 `localStorage.getItem('family-health-note-demo-tutorial')`；若未儲存紀錄，自動觸發 5 步驟導覽（展示歡迎 -> 每日照護 -> 設定頁重播說明 -> 承接轉換 CTA），完成後將 Key 設為 `'true'`。
 - **重播與手動重置**: 設定頁面 (`SettingsPage.tsx`) 提供「重播教學導覽」連結，使用者可隨時重新開啟導覽步驟。
 - **目標元素定位 (Targeting)**: 頁面 key UI 元件（如底欄 Tab `tab-events`, `tab-dailyCare`, `tab-dashboard`, `tab-settings`）傳入 `dataTutorial` 屬性，Overlay 以 `getBoundingClientRect()` 與 `MutationObserver` 動態追蹤定位與繪製指示標誌。
 - **無障礙與鍵盤導覽 (A11y & Focus Trap)**: 導覽開啟時保存觸發前 focus 元素並於結束時還原，步驟切換時自動聚焦「下一步」按鈕，支援 `Escape` 鍵跳過，並以 `Focus Trap` 將 Tab 焦點鎖定在 Modal 內。
@@ -50,7 +50,7 @@ Demo 模式提供互動式視覺導覽，幫助首次造訪者快速熟悉主要
 
 導覽最後一步的 CTA「開始記錄我家人的」處理 issue #443 的承接問題——試用結束不能沒有下文，登入後也不該逼使用者重選一次模組：
 
-- **只搬「開關偏好」，絕不搬健康數值**：CTA 觸發時只讀取 `readDailyCarePreference()` 算出的模組 id 清單與 `useCustomTemplate`，寫進獨立於病人／帳號的中繼 key（`src/lib/demoHandoff.ts`，`jiajianlog.demo-handoff.v1`），再導向 `/`。不會讀取、也不會寫入任何 demo 血壓、體溫、藥單等健康紀錄。
+- **只搬「開關偏好」，絕不搬健康數值**：CTA 觸發時只讀取 `readDailyCarePreference()` 算出的模組 id 清單與 `useCustomTemplate`，寫進獨立於病人／帳號的中繼 key（`src/lib/demoHandoff.ts`，`family-health-note.demo-handoff.v1`，相容讀取舊鍵 `jiajianlog.demo-handoff.v1`），再導向 `/`。不會讀取、也不會寫入任何 demo 血壓、體溫、藥單等健康紀錄。
 - **首次登入才套用，套用即清除**：`App.tsx` 讀取每日照護偏好時，若這是這位病人第一次使用（`!hasStoredPreference && !hasCompletedOnboardingWizard`）且讀到承接記錄，會直接用 `buildOnboardingDailyCarePreference()` 套用、存檔、標記精靈已完成、清掉中繼記錄，並顯示「你剛剛試用的是這些模組，可在設定調整」的空狀態提示，而不是照常跳三題精靈。
 - **使用者可以拒絕承接**：空狀態提示附「重新設定」，點下去會清掉提示並重新開啟三題精靈，讓使用者從頭選擇；拒絕承接不影響流程能不能完成。
 - **邊界維持**：`demoStorage` 與正式資料庫的既有唯讀／隔離邊界不變——這裡只多了一個純前端 localStorage 中繼記錄，不共用 session，也不讓 demo 訪客的匿名寫入路徑碰得到正式帳號資料。

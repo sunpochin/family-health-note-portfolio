@@ -7,9 +7,11 @@
 */
 import { DAILY_CARE_MODULES, DEFAULT_DAILY_CARE_VISIBILITY, isModuleApplicableToSpecies, type DailyCareModuleId, type DailyCareVisibilityPreference } from './dailyCareModules'
 import type { LocalizedText } from './i18n'
-import { parseStorageJson, safeRemoveStorageKey } from './storageJson'
+import { parseStorageJson } from './storageJson'
+import { readMigratedStorageValue, removeMigratedStorageKey, writeMigratedStorageValue } from './storageKeyMigration'
 
-const COMPLETED_STORAGE_KEY = 'jiajianlog.onboarding-wizard-completed'
+const COMPLETED_STORAGE_KEY = 'family-health-note.onboarding-wizard-completed'
+const LEGACY_COMPLETED_STORAGE_KEY = 'jiajianlog.onboarding-wizard-completed'
 
 export type OnboardingCareTarget = 'human' | 'dog' | 'cat' | 'bird' | 'rabbit' | 'other'
 export type OnboardingRecorder = 'self' | 'delegatedCaregiver'
@@ -60,12 +62,12 @@ export function buildOnboardingDailyCarePreference(current: DailyCareVisibilityP
 
 function readCompletedPatientIds(): string[] {
   try {
-    const raw = globalThis.localStorage.getItem(COMPLETED_STORAGE_KEY)
+    const raw = readMigratedStorageValue(globalThis.localStorage, COMPLETED_STORAGE_KEY, LEGACY_COMPLETED_STORAGE_KEY)
     if (!raw) return []
     const parsed = parseStorageJson(raw)
     if (!parsed.ok || !Array.isArray(parsed.value)) {
       // 損毀或非陣列資料安全清除單一 key，避免反覆解析失敗。
-      safeRemoveStorageKey(globalThis.localStorage, COMPLETED_STORAGE_KEY)
+      removeMigratedStorageKey(globalThis.localStorage, COMPLETED_STORAGE_KEY, LEGACY_COMPLETED_STORAGE_KEY)
       return []
     }
     return parsed.value.filter((id): id is string => typeof id === 'string' && id.length > 0)
@@ -82,7 +84,7 @@ export function markOnboardingWizardCompleted(patientId: string): void {
   try {
     const completed = readCompletedPatientIds()
     if (completed.includes(patientId)) return
-    globalThis.localStorage.setItem(COMPLETED_STORAGE_KEY, JSON.stringify([...completed, patientId]))
+    writeMigratedStorageValue(globalThis.localStorage, COMPLETED_STORAGE_KEY, LEGACY_COMPLETED_STORAGE_KEY, JSON.stringify([...completed, patientId]))
   } catch {
     // 精靈完成記錄只是避免重複打擾；localStorage 被封鎖時最多是精靈再跳一次，不影響設定頁手動調整。
   }

@@ -22,6 +22,8 @@ export const ALLOWLIST_DIRS = [
   'docs/features',
   'tests/unit',
   // Python AI 安全評測套件與無狀態 FastAPI Sidecar（純合成測試與 OpenAPI 契約，零真實 PII）。
+  // 涵蓋 Phase C 新增之 pgvector_benchmark.py、2026-12-pgvector-hybrid-prefilter.md 與
+  // docs/architecture/ai-debugging-case-study.md（皆由 ai-eval／docs/architecture 目錄規則納入，不產生 .sql/.csv）。
   // 裡面 5 支純 stdlib 模擬 POC 另於 EXCLUDE_WITHIN_ALLOWLIST 排除，維持公開作品集高訊噪比。
   'ai-eval',
   'python-sidecar',
@@ -39,6 +41,8 @@ export const ALLOWLIST_FILES = [
   'tsconfig.node.json',
   'vite.config.ts',
   'eslint.config.js',
+  // eslint.config.js 直接匯入此棘輪清單；若未一併匯出，公開版 portfolio:check 與 portfolio-ci.yml 的 bun run lint 會因找不到模組而失敗。
+  'eslint-ratchet-allowlist.js',
   'playwright.config.ts',
   'index.html',
   '.env.example',
@@ -177,19 +181,19 @@ export const EXCLUDE_WITHIN_ALLOWLIST = [
   'tests/unit/latestVitalsRender.test.ts',
   // 排除 5 支純 stdlib 離線模擬 POC（及其專屬測試／POC 文件），讓公開版 ai-eval/ 只保留
   // 核心 AI 安全護欄、多模態 32 題基準與 TypeScript↔Python 跨語言契約測試，維持高訊噪比。
-  'ai-eval/src/jiajian_ai_eval/care_feature_sql.py',
+  'ai-eval/src/family_health_note_ai_eval/care_feature_sql.py',
   'ai-eval/tests/test_care_feature_sql.py',
   'ai-eval/docs/care-feature-sql-poc.md',
-  'ai-eval/src/jiajian_ai_eval/drug_hybrid_rag.py',
+  'ai-eval/src/family_health_note_ai_eval/drug_hybrid_rag.py',
   'ai-eval/tests/test_drug_hybrid_rag.py',
   'ai-eval/docs/drug-hybrid-search-poc.md',
-  'ai-eval/src/jiajian_ai_eval/pre_visit_ranker.py',
+  'ai-eval/src/family_health_note_ai_eval/pre_visit_ranker.py',
   'ai-eval/tests/test_pre_visit_ranker.py',
   'ai-eval/docs/pre-visit-ranker-poc.md',
-  'ai-eval/src/jiajian_ai_eval/voice_ner_distill.py',
+  'ai-eval/src/family_health_note_ai_eval/voice_ner_distill.py',
   'ai-eval/tests/test_voice_ner_distill.py',
   'ai-eval/docs/voice-ner-distill-poc.md',
-  'ai-eval/src/jiajian_ai_eval/bp_lcd_vision_poc.py',
+  'ai-eval/src/family_health_note_ai_eval/bp_lcd_vision_poc.py',
   'ai-eval/tests/test_bp_lcd_vision_poc.py',
   'ai-eval/docs/bp-lcd-vision-poc.md',
 ]

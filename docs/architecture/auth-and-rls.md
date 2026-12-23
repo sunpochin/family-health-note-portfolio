@@ -25,7 +25,7 @@ GIS 按鈕仍需要 Supabase Dashboard 的 Google provider 啟用並設定同一
 
 ### Capacitor 原生登入轉接（Issue #544）
 
-Capacitor iOS 只把既有 Vite `dist/` 放進原生殼；`src/lib/nativeAuth.ts` 是薄 adapter，使用 `signInWithOAuth({ skipBrowserRedirect: true })` 取得 Supabase authorize URL，再交給系統瀏覽器，回到固定的 `jia-jian-log://auth/callback` 後只接受 PKCE `code` 並呼叫 `exchangeCodeForSession()`。Web／PWA 不走這條路，仍使用上面的 GIS ID-token 流程；因此不會為 iOS 複製一套 React UI、資料模型或 session store。
+Capacitor iOS 只把既有 Vite `dist/` 放進原生殼；`src/lib/nativeAuth.ts` 是薄 adapter，使用 `signInWithOAuth({ skipBrowserRedirect: true })` 取得 Supabase authorize URL，再交給系統瀏覽器，回到固定的 `family-health-note://auth/callback` 後只接受 PKCE `code` 並呼叫 `exchangeCodeForSession()`。Web／PWA 不走這條路，仍使用上面的 GIS ID-token 流程；因此不會為 iOS 複製一套 React UI、資料模型或 session store。
 
 callback parser 只接受固定 scheme／host／path、PKCE 相關欄位與有限長度，拒絕 fragment、authority credentials、token query 參數與未知欄位；OAuth error 只回傳固定哨兵值，不把 provider 描述帶進畫面或 log。交換前釋放 adapter 持有的 code，callback 由原生 event 直接交給 Supabase，不寫入 adapter 自己的 localStorage、analytics 或錯誤訊息。PKCE verifier 與 session persistence 仍由共用 Supabase client 管理，這是「冷啟動可恢復」與「不自行複製 token 管理」之間的必要邊界。
 

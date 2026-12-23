@@ -9,7 +9,8 @@ import { getFallbackDemoLeeMedicationCatalog, getFallbackDemoLeeMedicationPlans,
 import type { CareTimelineEntry } from '../careTimeline'
 import type { MedicationSequence, SequenceRun } from '../medication/medicationSequence'
 import type { StoolBloodRecord } from '../../types/database'
-import { isJsonRecord, parseStorageJson, safeRemoveStorageKey } from '../storageJson'
+import { isJsonRecord, parseStorageJson } from '../storageJson'
+import { readMigratedStorageValue, removeMigratedStorageKey, writeMigratedStorageValue } from '../storageKeyMigration'
 
 export const DEMO_VISITOR_EMAIL = 'demo.visitor@example.test'
 
@@ -26,7 +27,8 @@ export interface DemoWeightRecord {
 // localStorage 快照不會跟著程式碼更新，只換 seed 的話，之前開過 /demo 的瀏覽器會一直顯示舊清單；
 // 所以種子內容每次整份換掉，就換一個新 key 讓既有訪客的展示狀態自然作廢，並在讀取時把所有舊 key
 // 直接刪掉，不留舊快照在裝置上（PR #1013 review）。試用資料本來就是可拋棄的，不做搬移。
-const STORAGE_KEY = 'jia-jian-log.demo-state.v3'
+const STORAGE_KEY = 'family-health-note.demo-state.v3'
+const LEGACY_V3_STORAGE_KEY = 'jia-jian-log.demo-state.v3'
 const LEGACY_STORAGE_KEYS = ['jia-jian-log.demo-state.v1', 'jia-jian-log.demo-state.v2']
 
 export interface DemoState {
@@ -185,7 +187,7 @@ export function loadState(): DemoState {
     let raw: string | null = null
     scrubLegacyDemoState()
     try {
-      raw = window.localStorage.getItem(STORAGE_KEY)
+      raw = readMigratedStorageValue(window.localStorage, STORAGE_KEY, LEGACY_V3_STORAGE_KEY)
       if (memoryState && memoryStatePersistenceFailed) {
         // 寫入失敗時 localStorage 可能只讀到舊快照；先相信本頁記憶體狀態，避免剛完成的試用操作被舊值蓋掉。
         return memoryState
@@ -208,7 +210,7 @@ export function loadState(): DemoState {
         return memoryState
       }
       // 壞掉或版本不符的試用快照只清掉這一個 key，安全退回乾淨展示故事。
-      safeRemoveStorageKey(window.localStorage, STORAGE_KEY)
+      removeMigratedStorageKey(window.localStorage, STORAGE_KEY, LEGACY_V3_STORAGE_KEY)
     }
     // 清除網站資料後應回到乾淨的展示故事，而不是被模組記憶體偷偷復原舊試用結果。
     memoryState = initialDemoState()
@@ -222,7 +224,7 @@ export function saveState(state: DemoState) {
   memoryState = state
   if (typeof window === 'undefined') return
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    writeMigratedStorageValue(window.localStorage, STORAGE_KEY, LEGACY_V3_STORAGE_KEY, JSON.stringify(state))
     memoryStatePersistenceFailed = false
   } catch (error) {
     // 試用資料不是正式健康資料；儲存被封鎖時不把畫面操作變成錯誤流程。

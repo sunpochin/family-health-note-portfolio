@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { addHouseholdPatient, archiveHouseholdPet, createHouseholdPatientInvitationWithEmail, fetchCurrentHouseholdRole, fetchHouseholdArchivedPets, fetchHouseholdPatientInvitations, revokeHouseholdPatientInvitation, type CareRecipientType, type HouseholdRole, type ManagedPet, type HouseholdPatientInvitation } from '../../../lib/tenant'
 import type { PatientIdentity } from '../../../lib/auth'
+import type { PatientId } from '../../../types/ids'
 import { useI18n, type LocalizedText } from '../../../lib/i18n'
 import { buildPatientInvitationUrl, patientInvitationShareText } from '../../../lib/caregiverInvitations'
 import { useConfirm } from '../../../hooks/useConfirm'
@@ -49,7 +50,7 @@ function patientInvitationStatusText(status: HouseholdPatientInvitation['status'
 }
 
 // 為什麼補足 44px：手機上的獨立操作要留出足夠點擊面，降低漏點與誤觸。
-export function CareRecipientManagement({ onCreated, onArchived, onViewArchived, availablePatients, isDemoMode }: { onCreated: (patientId: string) => Promise<void>; onArchived: () => Promise<void>; onViewArchived: (pet: ManagedPet) => void; availablePatients: PatientIdentity[]; isDemoMode: boolean }) {
+export function CareRecipientManagement({ onCreated, onArchived, onViewArchived, availablePatients, isDemoMode }: { onCreated: (patientId: PatientId) => Promise<void>; onArchived: () => Promise<void>; onViewArchived: (pet: ManagedPet) => void; availablePatients: PatientIdentity[]; isDemoMode: boolean }) {
   const { text, locale } = useI18n()
   const { confirm, dialog: confirmDialog } = useConfirm()
   const [role, setRole] = useState<HouseholdRole | null>(null)

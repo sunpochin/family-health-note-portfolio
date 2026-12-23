@@ -10,7 +10,8 @@ import { supabase } from '../supabase'
 import { fetchCurrentHouseholdRole, type HouseholdRole } from '../tenant'
 import { readLocalValue, writeLocalValue } from './localPreferenceStorage'
 
-const STORAGE_KEY = 'jiajianlog.caregiver-density-mode'
+const STORAGE_KEY = 'family-health-note.caregiver-density-mode'
+const LEGACY_STORAGE_KEY = 'jiajianlog.caregiver-density-mode'
 
 // 展示模式與尚未登入時沒有家庭角色可查，維持最保守的預設（不自動收窄畫面）。
 export const DEFAULT_CAREGIVER_DENSITY_MODE = false
@@ -23,11 +24,11 @@ export function resolveCaregiverDensityModeDefaultByRole(role: HouseholdRole): b
 
 export function readCaregiverDensityModePreference(): boolean {
   // 無痕模式若封鎖儲存，仍維持完整顯示的預設，不因儲存失敗而意外收窄看護能看到的資訊。
-  return readLocalValue(STORAGE_KEY, raw => raw === 'true', DEFAULT_CAREGIVER_DENSITY_MODE)
+  return readLocalValue(STORAGE_KEY, raw => raw === 'true', DEFAULT_CAREGIVER_DENSITY_MODE, LEGACY_STORAGE_KEY)
 }
 
 export function saveCaregiverDensityModePreference(enabled: boolean) {
-  writeLocalValue(STORAGE_KEY, String(enabled))
+  writeLocalValue(STORAGE_KEY, String(enabled), LEGACY_STORAGE_KEY)
 }
 
 export async function readCaregiverDensityModePreferenceForUser(userId: string): Promise<boolean> {

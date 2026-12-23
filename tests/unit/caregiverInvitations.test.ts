@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { asPatientId } from '../../src/types/ids'
 
 let rpcResponse: { data?: unknown; error?: unknown } = { data: null, error: null }
 let lastRpc: { name: string; args: unknown } | null = null
@@ -95,7 +96,7 @@ describe('caregiver invitations', () => {
 
   test('creates a targeted invitation through the email Function and preserves fallback status', async () => {
     functionsResponse = { data: { emailStatus: 'not_configured', invitation: { invitationId: 'invite-2', token: 'f'.repeat(64), expiresAt: '2026-09-12T00:00:00Z', invitedEmail: 'invitee@example.com' } }, error: null }
-    await expect(createCaregiverInvitationWithEmail('00000000-0000-4000-8000-000000000001', 'Invitee@Example.com', true, false)).resolves.toMatchObject({ invitationId: 'invite-2', emailStatus: 'not_configured' })
+    await expect(createCaregiverInvitationWithEmail(asPatientId('00000000-0000-4000-8000-000000000001'), 'Invitee@Example.com', true, false)).resolves.toMatchObject({ invitationId: 'invite-2', emailStatus: 'not_configured' })
     expect(lastFunction).toEqual({
       name: 'send-invitation-email',
       body: { kind: 'caregiver', patientId: '00000000-0000-4000-8000-000000000001', invitedEmail: 'Invitee@Example.com', canRecord: true, canManageMedication: false },

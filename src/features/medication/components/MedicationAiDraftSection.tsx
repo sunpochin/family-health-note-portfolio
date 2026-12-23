@@ -18,6 +18,7 @@ import { supabase } from '../../../lib/supabase'
 import { prepareSingleCompressedImage } from '../../../lib/careEventPhotos'
 import { buildMedicationPhotoInvokeOptions } from '../../../lib/medication/medicationPhotoInvoke'
 import { draftMatchesPatient, parseMedicationAiDraftResponse, type MedicationAiDraftResponse, type MedicationDraftDosageForm, type MedicationDraftItem } from '../../../lib/medication/medicationAiDraft'
+import { DEMO_AI_SCENARIO_IDS, runDemoAiSafetyScenario, type DemoAiSafetyAudit, type DemoAiScenarioId } from '../../../lib/medication/medicationAiDemoScenarios'
 import { type LocalizedText, useI18n } from '../../../lib/i18n'
 import { isDemoMode } from '../../../lib/demoStorage'
 import { MedicationPhotoOcrSection } from './MedicationPhotoOcrSection'
@@ -154,6 +155,26 @@ const DEMO_RESULT_BADGE: LocalizedText = {
   en: 'Sample result — no AI call was made',
 }
 
+const DEMO_SCENARIO_LABELS: Record<DemoAiScenarioId, LocalizedText> = {
+  standard: { id: 'Contoh dua obat', zh: '標準雙藥示範', en: 'Sample two-drug bag' },
+  guardrail: { id: 'Uji batas aman', zh: '安全防呆測試', en: 'Safety guardrail test' },
+  patient_mismatch: { id: 'Uji blokir beda pasien', zh: '跨病人攔截測試', en: 'Patient-switch guard' },
+}
+
+const DEMO_PATIENT_MISMATCH_NOTICE: LocalizedText = {
+  id: 'Hasil terlambat untuk pasien lain dibuang otomatis agar tidak salah isi ke pasien ini.',
+  zh: '已攔截並丟棄屬於其他病人的遲到 AI 草稿（病人綁定防呆），未填入目前表單。',
+  en: 'Blocked and discarded a late AI draft belonging to another patient so it cannot overwrite the current form.',
+}
+
+function demoAuditSummaryText(audit: DemoAiSafetyAudit): LocalizedText {
+  return {
+    id: `Hasil bersih: ${audit.rejectedOutOfRangeDoses} dosis di luar batas dikosongkan (tidak dibatasi paksa), ${audit.redactedNameFields} kolom nama disensor.`,
+    zh: `安全攔截摘要：${audit.rejectedOutOfRangeDoses} 筆越界劑量已退回空白（拒絕夾值）、${audit.redactedNameFields} 欄病人姓名已去識別化。`,
+    en: `Safety check summary: ${audit.rejectedOutOfRangeDoses} out-of-range dose(s) cleared to blank (never clamped), ${audit.redactedNameFields} patient-name field(s) redacted.`,
+  }
+}
+
 // 標題刻意寫得像「好消息」而非「壞消息」：免費用戶用完額度代表他已經體驗過 AI 辨識的價值，
 // 這是轉付費的最佳時機點，文案要正向強化「這東西值得用」，不是單純道歉式的「額度用完了」。
 // 正向語氣靠用字，不靠裝飾 emoji：原本標題前的 🎉 在三個語系同步拿掉（issue #1150，系統文案不放裝飾 emoji）。
@@ -220,6 +241,11 @@ export function MedicationAiDraftSection({
   const [quotaExceeded, setQuotaExceeded] = useState<QuotaExceededState | null>(null)
   // 只在非展示模式且請求已進入 analyzing 階段後按取消時顯示，提醒當日額度可能已扣（#1452）。
   const [showCancelledQuotaNotice, setShowCancelledQuotaNotice] = useState(false)
+  // 僅在展示模式使用的互動沙盒狀態；合併為單一物件以符合 Rule A 狀態數量上限，切換病人時一併清除，不影響正式帳號流程。
+  const [demoSandbox, setDemoSandbox] = useState<{ audit: DemoAiSafetyAudit | null; guardNotice: LocalizedText | null }>({
+    audit: null,
+    guardNotice: null,
+  })
 
   // 為什麼要用 ref 存目前病人：非同步回應抵達時，若直接讀取 handleFileChange 閉包裡的 patientId 參數，
   // 讀到的是「發出請求那一刻」的舊值；draftMatchesPatient 必須拿「回應抵達當下」畫面上真正選取的病人比對，
@@ -247,6 +273,7 @@ export function MedicationAiDraftSection({
     setError(null)
     setQuotaExceeded(null)
     setShowCancelledQuotaNotice(false)
+    setDemoSandbox({ audit: null, guardNotice: null })
     setProcessingStage(null)
     setIsProcessing(false)
     return () => {
@@ -267,6 +294,30 @@ export function MedicationAiDraftSection({
     setShowCancelledQuotaNotice(cancelledAfterSend)
   }
 
+  const handleRunDemoScenario = (scenarioId: DemoAiScenarioId) => {
+    if (!demo) return
+    requestSeqRef.current += 1
+    abortActiveRequest()
+    setIsProcessing(false)
+    setProcessingStage(null)
+    setError(null)
+    setQuotaExceeded(null)
+    setShowCancelledQuotaNotice(false)
+
+    const result = runDemoAiSafetyScenario(scenarioId, currentPatientIdRef.current)
+    // 展示沙盒直接走同一條病人綁定守門函式，讓「跨病人遲到回應被丟棄」成為可點擊驗證的真實防線。
+    if (!draftMatchesPatient(result.response, currentPatientIdRef.current)) {
+      setDraft(null)
+      setDemoSandbox({ audit: null, guardNotice: DEMO_PATIENT_MISMATCH_NOTICE })
+      return
+    }
+    setDraft(result.response)
+    setDemoSandbox({
+      guardNotice: null,
+      audit: result.audit.rejectedOutOfRangeDoses > 0 || result.audit.redactedNameFields > 0 ? result.audit : null,
+    })
+  }
+
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     event.target.value = ''
@@ -279,6 +330,7 @@ export function MedicationAiDraftSection({
     setError(null)
     setQuotaExceeded(null)
     setShowCancelledQuotaNotice(false)
+    setDemoSandbox({ audit: null, guardNotice: null })
     setDraft(null)
     if (demo) {
       // 展示模式完全不讀取這張照片、不壓縮、不打任何網路請求——固定劇本，永遠同一份結果。
@@ -401,6 +453,35 @@ export function MedicationAiDraftSection({
           <span className="inline-flex items-center justify-center gap-2"><Icon name="image" className="h-4 w-4 shrink-0" />{text({ id: 'Pilih foto yang sudah ada', zh: '選擇照片', en: 'Choose existing photo' })}</span>
         </button>
       </div>
+      {demo && (
+        <div className="space-y-2 rounded-2xl border border-info-700/25 bg-white p-3">
+          <p className="text-xs font-bold text-info-700">
+            {text({ id: 'Area uji batas aman AI (tanpa unggah foto)', zh: '一鍵體驗 AI 安全防線（免傳照片）', en: 'One-click AI safety sandbox (no photo upload needed)' })}
+          </p>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {DEMO_AI_SCENARIO_IDS.map(scenarioId => (
+              <button
+                key={scenarioId}
+                type="button"
+                onClick={() => handleRunDemoScenario(scenarioId)}
+                className="min-h-11 rounded-xl border border-info-700/30 bg-info-50 px-3 py-2 text-xs font-bold text-info-700 transition-colors hover:bg-info-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
+              >
+                {text(DEMO_SCENARIO_LABELS[scenarioId])}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {demo && demoSandbox.guardNotice && (
+        <p role="status" aria-live="polite" className="rounded-xl border border-amber-400 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-950">
+          {text(demoSandbox.guardNotice)}
+        </p>
+      )}
+      {demo && demoSandbox.audit && (
+        <p role="status" aria-live="polite" className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">
+          {text(demoAuditSummaryText(demoSandbox.audit))}
+        </p>
+      )}
       {isProcessing && (
         <div role="status" aria-live="polite" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
           <span className="inline-flex items-center gap-2">

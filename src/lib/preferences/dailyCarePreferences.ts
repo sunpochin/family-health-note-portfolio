@@ -8,7 +8,8 @@ import { DAILY_CARE_MODULES, DEFAULT_DAILY_CARE_VISIBILITY, normalizeDailyCareVi
 import { isJsonRecord } from '../storageJson'
 import { readLocalKeyedEntry, writeLocalKeyedEntry } from './localPreferenceStorage'
 
-const STORAGE_KEY = 'jiajianlog.daily-care-visibility'
+const STORAGE_KEY = 'family-health-note.daily-care-visibility'
+const LEGACY_STORAGE_KEY = 'jiajianlog.daily-care-visibility'
 
 export interface DailyCareDisplayState {
   preference: DailyCareVisibilityPreference
@@ -42,7 +43,7 @@ function parseStoredPreferenceEntry(value: unknown): StoredPreferenceEntry | und
 
 export function readDailyCarePreference(patientId: string): DailyCareDisplayState {
   // Demo 儲存失敗只影響下次顯示密度，仍保留完整照護入口讓流程可繼續（readLocalKeyedEntry 內建 try/catch 回傳 undefined）。
-  const entry = readLocalKeyedEntry(STORAGE_KEY, patientId, parseStoredPreferenceEntry)
+  const entry = readLocalKeyedEntry(STORAGE_KEY, patientId, parseStoredPreferenceEntry, LEGACY_STORAGE_KEY)
   const { useCustomTemplate, ...moduleFlags } = entry ?? {}
   return { preference: normalizeDailyCareVisibility(moduleFlags), useCustomTemplate: useCustomTemplate ?? false }
 }
@@ -52,7 +53,7 @@ export function saveDailyCarePreference(patientId: string, state: DailyCareDispl
   writeLocalKeyedEntry<StoredPreferenceEntry>(STORAGE_KEY, patientId, {
     ...normalizeDailyCareVisibility(state.preference),
     useCustomTemplate: state.useCustomTemplate,
-  })
+  }, LEGACY_STORAGE_KEY)
 }
 
 // hasStoredPreference 用來區分「這位病人真的還沒設定過」與「設定過但剛好等於預設值」。

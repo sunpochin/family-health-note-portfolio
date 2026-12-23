@@ -3,7 +3,7 @@
   "configVersion": 0,
   "workspaces": {
     "": {
-      "name": "jia-jian-log",
+      "name": "family-health-note",
       "dependencies": {
         "@capacitor/android": "^8.5.1",
         "@capacitor/app": "^8.1.1",

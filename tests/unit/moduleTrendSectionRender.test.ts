@@ -65,19 +65,19 @@ describe('ModuleTrendSection rendering', () => {
 
     view.act(() => fire(periodButton(view.current, '14 天'), 'onClick'))
     expect(textContent(view.current)).toContain('chart:14')
-    expect(values.get('jiajianlog.trend-period')).toBe('14')
-    expect(JSON.parse(values.get('jiajianlog.trend-expanded') ?? '{}')).toEqual({ 'pet-trend': true })
+    expect(values.get('family-health-note.trend-period')).toBe('14')
+    expect(JSON.parse(values.get('family-health-note.trend-expanded') ?? '{}')).toEqual({ 'pet-trend': true })
 
     view.act(() => fire(toggleButton(view.current), 'onClick'))
     expect(toggleButton(view.current).props['aria-expanded']).toBe(false)
     expect(textContent(view.current)).not.toContain('chart:14')
-    expect(JSON.parse(values.get('jiajianlog.trend-expanded') ?? '{}')).toEqual({ 'pet-trend': false })
+    expect(JSON.parse(values.get('family-health-note.trend-expanded') ?? '{}')).toEqual({ 'pet-trend': false })
     view.unmount()
   })
 
   test('restores stored period, supports all period buttons, and can hide the picker', () => {
-    values.set('jiajianlog.trend-period', '42')
-    values.set('jiajianlog.trend-expanded', JSON.stringify({ 'pet-trend': true }))
+    values.set('family-health-note.trend-period', '42')
+    values.set('family-health-note.trend-expanded', JSON.stringify({ 'pet-trend': true }))
     const view = renderHook(() => ModuleTrendSection({
       moduleId: 'pet-trend',
       titleId: 'pet-trend-title',
@@ -94,7 +94,7 @@ describe('ModuleTrendSection rendering', () => {
   })
 
   test('renders every configured period when the picker is enabled', () => {
-    values.set('jiajianlog.trend-expanded', JSON.stringify({ 'pet-trend': true }))
+    values.set('family-health-note.trend-expanded', JSON.stringify({ 'pet-trend': true }))
     const view = renderHook(() => ModuleTrendSection({
       moduleId: 'pet-trend',
       titleId: 'pet-trend-title',

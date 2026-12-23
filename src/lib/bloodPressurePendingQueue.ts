@@ -32,8 +32,9 @@ export type PendingBloodPressureRecord = Omit<BloodPressureInsertPayload, 'recor
 
 export type PendingBloodPressureFlushResult = PendingWriteFlushResult<PendingBloodPressureRecord>
 
-// 已上線的 namespace：改名等於丟掉看護手機上尚未同步的血壓，不能動。
-const STORAGE_NAMESPACE = 'jia-jian.pending-blood-pressure.v1'
+// 新鍵已對齊 family-health-note，同時透過 legacyNamespace 讀取並搬遷看護手機上舊的待送血壓紀錄。
+const STORAGE_NAMESPACE = 'family-health-note.pending-blood-pressure.v1'
+const LEGACY_STORAGE_NAMESPACE = 'jia-jian.pending-blood-pressure.v1'
 
 function isValidPendingRecord(value: unknown): value is PendingBloodPressureRecord {
   if (typeof value !== 'object' || value === null) return false
@@ -57,6 +58,7 @@ function isValidPendingRecord(value: unknown): value is PendingBloodPressureReco
 // 這裡只保留血壓專屬的資料形狀與畫面轉換，對外函式簽章維持不變。
 const queue = createPendingWriteQueue<PendingBloodPressureRecord>({
   namespace: STORAGE_NAMESPACE,
+  legacyNamespace: LEGACY_STORAGE_NAMESPACE,
   logLabel: 'blood pressure pending queue',
   isValid: isValidPendingRecord,
 })

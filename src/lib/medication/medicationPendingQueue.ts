@@ -33,7 +33,7 @@ export interface PendingMedicationDose extends PendingWriteBase {
   withdrawn?: boolean
 }
 
-const FLUSH_LOCK_NAME = 'jia-jian-medication-pending-flush.v1'
+const FLUSH_LOCK_NAME = 'family-health-note.medication-pending-flush.v1'
 
 /**
  * 補送與清除撤回標記共用鎖，避免別頁的舊 DELETE 刪掉已回報成功的重新打卡；若瀏覽器不支援 Web Locks，退回本分頁的 single-flight。
@@ -59,8 +59,9 @@ export async function withMedicationQueueLock<T>(run: () => Promise<T>, whenHeld
 
 export type PendingMedicationFlushResult = PendingWriteFlushResult<PendingMedicationDose>
 
-// 已上線後不能改名：改名等於丟掉看護手機上尚未同步的服藥紀錄。
-const STORAGE_NAMESPACE = 'jia-jian.pending-medication-dose.v1'
+// 新鍵已對齊 family-health-note，並透過 legacyNamespace 自動搬遷舊版待送服藥紀錄。
+const STORAGE_NAMESPACE = 'family-health-note.pending-medication-dose.v1'
+const LEGACY_STORAGE_NAMESPACE = 'jia-jian.pending-medication-dose.v1'
 const PENDING_LOG_ID_PREFIX = 'pending-med-'
 const CARE_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
@@ -91,6 +92,7 @@ function isValidPendingDose(value: unknown): value is PendingMedicationDose {
 
 const queue = createPendingWriteQueue<PendingMedicationDose>({
   namespace: STORAGE_NAMESPACE,
+  legacyNamespace: LEGACY_STORAGE_NAMESPACE,
   logLabel: 'medication pending queue',
   isValid: isValidPendingDose,
   // 服藥的同 id 替換可能是撤回／重新打卡，不是血壓的通知旗標；只清掉本次確實送出的版本。

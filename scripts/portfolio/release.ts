@@ -18,7 +18,7 @@ import { computeCheckDigest, readCheckStampDigest } from './checkStamp'
 import { classifyRemoteRefs, isConfirmation, resolveReleaseMode, snapshotCommitMessage, summarizeNameStatus, type ReleaseMode, type RemoteState } from './releaseLogic'
 
 const REPO_ROOT = process.cwd()
-const OUTPUT_DIR = join(REPO_ROOT, 'tmp', 'jia-jian-log-portfolio')
+const OUTPUT_DIR = join(REPO_ROOT, 'tmp', 'family-health-note-portfolio')
 const FORBIDDEN_PATH = join(REPO_ROOT, 'scripts', 'portfolio', 'forbidden.local.json')
 const FORBIDDEN_EXAMPLE_PATH = join(REPO_ROOT, 'scripts', 'portfolio', 'forbidden.local.json.example')
 const SUMMARY_LINE_LIMIT = 200

@@ -1,13 +1,13 @@
 """
 檔案用途：驗證 guardrails.py 各項臨床紅線、個資、跨病人隔離、注入與三語一致性。
 所在層：ai-eval/tests 單元測試層。
-主要關聯：jiajian_ai_eval.guardrails、docs/product/clinical-care-ops.md。
+主要關聯：family_health_note_ai_eval.guardrails、docs/product/clinical-care-ops.md。
 """
 
 from __future__ import annotations
 
-from jiajian_ai_eval.contracts import MedicationDraftItem
-from jiajian_ai_eval.guardrails import (
+from family_health_note_ai_eval.contracts import MedicationDraftItem
+from family_health_note_ai_eval.guardrails import (
     check_clinical_boundary,
     check_patient_isolation,
     check_pii_leakage,

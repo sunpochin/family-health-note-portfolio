@@ -32,7 +32,7 @@ beforeAll(() => {
 
 const { readDailyCarePreference, saveDailyCarePreference } = await import('../../src/lib/preferences/dailyCarePreferences')
 
-const DAILY_CARE_KEY = 'jiajianlog.daily-care-visibility'
+const DAILY_CARE_KEY = 'family-health-note.daily-care-visibility'
 const ALL_VISIBLE = { bloodPressure: true, temperature: true, medication: true, nutrition: true, weight: true, petLiquidIntake: true, petDigestion: true, petAppetite: true, petFluidTherapy: true, petEndocrine: true, dementiaCare: false, fluidBalance: false, careReminders: true, visitQuestions: false, labResults: false, stoolBlood: false }
 const DEFAULT_STATE = { preference: ALL_VISIBLE, useCustomTemplate: false }
 

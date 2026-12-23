@@ -17,8 +17,10 @@ export type TrendPeriodDays = typeof TREND_PERIOD_OPTIONS[number]
 
 export const DEFAULT_TREND_PERIOD: TrendPeriodDays = 7
 
-const PERIOD_STORAGE_KEY = 'jiajianlog.trend-period'
-const EXPANDED_STORAGE_KEY = 'jiajianlog.trend-expanded'
+const PERIOD_STORAGE_KEY = 'family-health-note.trend-period'
+const LEGACY_PERIOD_STORAGE_KEY = 'jiajianlog.trend-period'
+const EXPANDED_STORAGE_KEY = 'family-health-note.trend-expanded'
+const LEGACY_EXPANDED_STORAGE_KEY = 'jiajianlog.trend-expanded'
 
 export function isTrendPeriodDays(value: unknown): value is TrendPeriodDays {
   return TREND_PERIOD_OPTIONS.includes(value as TrendPeriodDays)
@@ -32,12 +34,13 @@ export function readTrendPeriod(): TrendPeriodDays {
       return isTrendPeriodDays(parsed) ? parsed : undefined
     },
     DEFAULT_TREND_PERIOD,
+    LEGACY_PERIOD_STORAGE_KEY,
   )
 }
 
 export function saveTrendPeriod(days: TrendPeriodDays): void {
   // 記憶期間只是體感優化；localStorage 被封鎖時不能影響趨勢閱讀或照護輸入。
-  writeLocalValue(PERIOD_STORAGE_KEY, String(days))
+  writeLocalValue(PERIOD_STORAGE_KEY, String(days), LEGACY_PERIOD_STORAGE_KEY)
 }
 
 /**
@@ -48,10 +51,10 @@ export function saveTrendPeriod(days: TrendPeriodDays): void {
  * 收合狀態會被記住，所以習慣看趨勢的人只需要點開一次。
  */
 export function readTrendExpanded(moduleId: string): boolean {
-  return readLocalKeyedEntry(EXPANDED_STORAGE_KEY, moduleId, value => (typeof value === 'boolean' ? value : undefined)) === true
+  return readLocalKeyedEntry(EXPANDED_STORAGE_KEY, moduleId, value => (typeof value === 'boolean' ? value : undefined), LEGACY_EXPANDED_STORAGE_KEY) === true
 }
 
 export function saveTrendExpanded(moduleId: string, expanded: boolean): void {
   // 同上：展開狀態失敗只會回到預設收合，不影響任何照護資料。
-  writeLocalKeyedEntry(EXPANDED_STORAGE_KEY, moduleId, expanded)
+  writeLocalKeyedEntry(EXPANDED_STORAGE_KEY, moduleId, expanded, LEGACY_EXPANDED_STORAGE_KEY)
 }

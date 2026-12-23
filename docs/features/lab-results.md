@@ -27,7 +27,7 @@ docs/features/pre-visit-brief.md、docs/product/nhi-health-passbook-integration.
   `patient_daily_care_preferences.show_lab_results`（預設 `false`），頁面為 `src/features/labs/pages/LabResultsPage.tsx`
   （列出、新增、編輯、刪除；結構比照 `CareDueRemindersPage`）。
   新增時 `createLabResult(input, recordedByEmail)` 送出登入者 email（轉小寫）當 `recorded_by`，沒有 email 就在送出前停下並顯示三語訊息；
-  編輯不送（`toRow()` 刻意不含 `recorded_by`）。S4 上線後到 [#1041](https://github.com/sunpochin/jia-jian-log/pull/1041) 之前，前端漏送這個欄位，畫面新增一律失敗（[#1034](https://github.com/sunpochin/jia-jian-log/issues/1034)），
+  編輯不送（`toRow()` 刻意不含 `recorded_by`）。S4 上線後到 [#1041](https://github.com/sunpochin/family-health-note/pull/1041) 之前，前端漏送這個欄位，畫面新增一律失敗（[#1034](https://github.com/sunpochin/family-health-note/issues/1034)），
   前端寫入契約見 [`data-model.md`](../architecture/data-model.md)「前端寫入契約」。
 - 採檢日一律以**台北日曆日**解讀（`sampledAtFromDateKey`／`sampledDateKey`）：畫面上是「日期」不是時刻，若走瀏覽器時區，
   台北使用者每編輯存一次就會往前漂一天（獨立複審抓到的資料漂移）。

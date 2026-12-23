@@ -9,6 +9,23 @@ import type { LocalizedText } from './i18n'
 
 // 為什麼以版本彙整而非逐條 commit 翻譯：release-please 會重寫 CHANGELOG，逐條 HTML metadata 不能成為可靠資料來源；人工確認的照護摘要才不會在下次發版又消失。
 export const CURATED_RELEASE_SUMMARIES: Record<string, Record<string, LocalizedText[]>> = {
+  // 為什麼人工彙整 1.23.0：聚焦於藥袋 AI 辨識模型升級與縮圖加速、取消中止請求與額度提醒、
+  // Demo AI 安全防線互動範例與本機暫存防護；略過 ai-eval 評測管線、voice-sidecar 與內部 DX／CI 項目，
+  // 讓照護者與家屬只看到影響實際操作的改動。
+  '1.23.0': {
+    features: [
+      { id: 'Model AI bawaan untuk pemindaian resep diperbarui dengan panduan struktur kolom yang lebih jelas, sehingga pembacaan nama obat dan dosis menjadi lebih cepat dan akurat.', zh: 'AI 藥袋辨識預設模型切換至更快且具欄位結構說明的 gemini-3.5-flash-lite，提升辨識速度與藥品欄位判讀準確度。', en: 'Updated the default AI prescription scanning model with clearer field instructions for faster and more accurate medication reading.' },
+      { id: 'Mode uji coba (/demo) kini menyediakan contoh interaktif pagar pengaman AI dan pratinjau ringkasan terstruktur sebelum kunjungan dokter untuk membantu memahami batasan AI.', zh: '體驗模式（/demo）新增 AI 安全防線互動範例與就診前結構化摘要預覽，協助了解 AI 輔助判讀邊界。', en: 'Demo mode (/demo) now includes an interactive AI safety guardrail sandbox and a structured pre-visit summary preview to show AI boundaries.' },
+      { id: 'Memperkuat pemeriksaan format data sementara di peramban agar data lama atau rusak tidak mengganggu penggunaan aplikasi.', zh: '強化本機暫存資料結構驗證與異常降級保護，避免瀏覽器快取格式異常影響使用。', en: 'Strengthened local browser storage validation with safe fallback so malformed saved entries do not disrupt the app.' },
+    ],
+    'bug fixes': [
+      { id: 'Menekan tombol Batal saat pemindaian resep AI berlangsung kini langsung menghentikan permintaan dan memberi tahu bahwa pemindaian mungkin sudah dihitung ke kuota harian.', zh: '修正藥袋 AI 掃描進行中按「取消」時未中止請求的問題，現在會立即中止等待並依情況提醒可能已計入當日額度。', en: 'Pressing Cancel during an AI prescription scan now aborts the request right away and notes when the attempt may still count toward the daily allowance.' },
+      { id: 'Memperbaiki tampilan perubahan obat di buku panduan serah terima, umpan balik pesan kesalahan, dan tumpang tindih pembaruan latar belakang agar pencatatan lebih stabil.', zh: '修正交接手冊用藥異動顯示、錯誤訊息回饋與背景輪詢重疊問題，提升照護紀錄與藥單操作穩定度。', en: 'Fixed medication change display in the Care Handbook, error message feedback, and overlapping background refreshes for smoother care logging.' },
+    ],
+    'performance improvements': [
+      { id: 'Ukuran unggahan gambar resep diperkecil hingga batas 1024px agar unggahan melalui jaringan seluler lebih cepat.', zh: '調降 AI 藥袋辨識前端上傳縮圖尺寸上限至 1024px，加快手機網路上傳與等待速度。', en: 'Reduced the maximum prescription image upload size to 1024px for faster mobile uploads and shorter waits.' },
+    ],
+  },
   // 為什麼人工彙整 1.22.0：聚焦於拍藥袋 AI 辨識修復、兩階段進度提示／取消鈕與設定頁顯示開關；
   // 略過純診斷 log 與內部開發者調整，讓照護者與家屬只看到影響操作的項目。
   '1.22.0': {

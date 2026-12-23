@@ -6,8 +6,10 @@
 
 import { readLocalValue, writeLocalValue } from './localPreferenceStorage'
 
-const SHOW_COMMUNICATION_CARDS_STORAGE_KEY = 'jiajianlog.show-communication-cards'
-const SHOW_VOICE_INPUT_STORAGE_KEY = 'jiajianlog.show-voice-input'
+const SHOW_COMMUNICATION_CARDS_STORAGE_KEY = 'family-health-note.show-communication-cards'
+const LEGACY_SHOW_COMMUNICATION_CARDS_STORAGE_KEY = 'jiajianlog.show-communication-cards'
+const SHOW_VOICE_INPUT_STORAGE_KEY = 'family-health-note.show-voice-input'
+const LEGACY_SHOW_VOICE_INPUT_STORAGE_KEY = 'jiajianlog.show-voice-input'
 
 // 這兩項屬於特定情境才用得到的輔助工具，預設關閉以免在日常量測與照護時佔據主要操作視線。
 export const DEFAULT_SHOW_COMMUNICATION_CARDS = false
@@ -18,11 +20,12 @@ export function readShowCommunicationCardsPreference(): boolean {
     SHOW_COMMUNICATION_CARDS_STORAGE_KEY,
     raw => (raw === 'true' ? true : raw === 'false' ? false : undefined),
     DEFAULT_SHOW_COMMUNICATION_CARDS,
+    LEGACY_SHOW_COMMUNICATION_CARDS_STORAGE_KEY,
   )
 }
 
 export function saveShowCommunicationCardsPreference(show: boolean): void {
-  writeLocalValue(SHOW_COMMUNICATION_CARDS_STORAGE_KEY, String(show))
+  writeLocalValue(SHOW_COMMUNICATION_CARDS_STORAGE_KEY, String(show), LEGACY_SHOW_COMMUNICATION_CARDS_STORAGE_KEY)
 }
 
 export function readShowVoiceInputPreference(): boolean {
@@ -30,9 +33,10 @@ export function readShowVoiceInputPreference(): boolean {
     SHOW_VOICE_INPUT_STORAGE_KEY,
     raw => (raw === 'true' ? true : raw === 'false' ? false : undefined),
     DEFAULT_SHOW_VOICE_INPUT,
+    LEGACY_SHOW_VOICE_INPUT_STORAGE_KEY,
   )
 }
 
 export function saveShowVoiceInputPreference(show: boolean): void {
-  writeLocalValue(SHOW_VOICE_INPUT_STORAGE_KEY, String(show))
+  writeLocalValue(SHOW_VOICE_INPUT_STORAGE_KEY, String(show), LEGACY_SHOW_VOICE_INPUT_STORAGE_KEY)
 }

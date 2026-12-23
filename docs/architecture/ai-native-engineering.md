@@ -1,8 +1,9 @@
 <!--
 檔案用途：說明家健錄在 AI-Native 工程治理、跨語言契約防漂移、線上 LLM 安全除錯與公開作品集淨化產線的系統設計。
 所在層：docs/architecture；此路徑在公開匯出 allowlist 內，嚴禁寫入任何真實身分、私人帳號或內部機密。
-主要關聯：ai-boundaries.md、../adr/014-ai-data-rag-and-on-device-boundaries.md、../operations/ai-eval-harness.md、
-         ../../ai-eval/benchmarks/2026-12-gemini-vs-local-vlm.md、../../supabase/functions/medication-ai-draft/medicationAiDraft.ts。
+主要關聯：ai-boundaries.md、ai-debugging-case-study.md、../adr/014-ai-data-rag-and-on-device-boundaries.md、../operations/ai-eval-harness.md、
+         ../../ai-eval/benchmarks/2026-12-gemini-vs-local-vlm.md、../../ai-eval/benchmarks/2026-12-pgvector-hybrid-prefilter.md、
+         ../../ai-eval/src/family_health_note_ai_eval/pgvector_benchmark.py、../../supabase/functions/medication-ai-draft/medicationAiDraft.ts。
 -->
 
 # AI-Native Systems & Python Engineering Architecture
@@ -40,6 +41,9 @@
    - 請求帶 `x-patient-id`、回應原樣帶回並在套用前以 `draftMatchesPatient()`（對應 Python `draft_matches_patient()`）驗證；切換病人時立即清空開啟中的草稿，避免慢速網路把 A 病人的藥單填進 B 病人表單。
 3. **實測攔截 `thinkingBudget: 0` + `maxOutputTokens: 512` 截斷陷阱**：
    - 在 32 題合成 Golden Dataset 實測發現，`gemini-4-hydrogen` 即使傳入 `thinkingBudget: 0` 仍產生 10,238 thinking tokens 並佔用 `maxOutputTokens: 512` 配額，導致 **25%（8/32 題）JSON 截斷**；改評估預設零 thinking tokens 的 `gemini-3.5-flash-lite` 則維持 **Fatal 0%、JSON Valid 100%、p50 延遲 -77.7%、總 Token -59.5%**。完整數據見 [`2026-12-gemini-vs-local-vlm.md`](../../ai-eval/benchmarks/2026-12-gemini-vs-local-vlm.md)。
+4. **去識別除錯脈絡與 `pgvector` 病人前置過濾基準**：
+   - `#1436`–`#1445`（Edge Function 150 秒 503／`ctx.userClaims.sub` 恆為 `undefined`／`request.body.cancel()` 釋放）與 `#1513`–`#1537`（`thinkingBudget=0` 截斷與 `responseSchema` 欄位 `description` 收斂）的完整排查過程整理於 [`ai-debugging-case-study.md`](./ai-debugging-case-study.md)。
+   - 純 Python 內嵌參數化 PostgreSQL `pgvector` HNSW + `tsvector` GIN 混合檢索基準位於 [`pgvector_benchmark.py`](../../ai-eval/src/family_health_note_ai_eval/pgvector_benchmark.py)，透過 `WHERE patient_id = %s` pre-filter 與 `set_config('hnsw.iterative_scan', %s, true)` 避免高頻雜訊病人造成的 Recall Starvation，離線 `--dry-run-sql` 狀態與本機 Docker 2 行重現指令見 [`2026-12-pgvector-hybrid-prefilter.md`](../../ai-eval/benchmarks/2026-12-pgvector-hybrid-prefilter.md)。
 
 ## 4. 公開作品集淨化產線（Security-First Allowlist Pipeline）
 

@@ -8,6 +8,7 @@
 */
 import { APP_CANONICAL_URL } from './canonicalUrl'
 import { TOKEN_ENTRY_ROUTE_PATHS } from './publicRoutes'
+import { readMigratedStorageValue, writeMigratedStorageValue } from './storageKeyMigration'
 
 export type NativeAppLink = {
   /** 一定是 TOKEN_ENTRY_ROUTE_PATHS 其中之一，WebView 內既有路由（App.tsx／PublicRouteSwitch）會接手。 */
@@ -29,8 +30,9 @@ const APP_LINK_HASH_PATTERN = /^#token=([0-9a-f]{64})$/i
 // 已導向過的連結指紋，存在 sessionStorage：同一個 WebView process 內跨 reload 保留、App 被殺掉後清空，
 // 剛好對應 Capacitor 重送同一個 URL 的範圍。只存 domain-separated SHA-256，不存 URL 或 token 原文；
 // 刻意不用 sha256(token)：那正是邀請／分享 RPC 的 p_token_hash，存它等於把可用憑證留在 storage。
-export const NATIVE_APP_LINK_HANDLED_KEY = 'jia-jian-log.native-app-links-handled'
-const APP_LINK_FINGERPRINT_DOMAIN = 'jia-jian-log/native-app-link/v1:'
+export const NATIVE_APP_LINK_HANDLED_KEY = 'family-health-note.native-app-links-handled'
+const LEGACY_NATIVE_APP_LINK_HANDLED_KEY = 'jia-jian-log.native-app-links-handled'
+const APP_LINK_FINGERPRINT_DOMAIN = 'family-health-note/native-app-link/v1:'
 const MAX_REMEMBERED_APP_LINKS = 20
 
 /**
@@ -41,7 +43,7 @@ const MAX_REMEMBERED_APP_LINKS = 20
 export function parseNativeAppLink(rawUrl: string, allowedHosts: readonly string[] = NATIVE_APP_LINK_HOSTS): NativeAppLink | null {
   try {
     const url = new URL(rawUrl)
-    // 自訂 scheme（jia-jian-log://join…）不算 app link：自訂 scheme 任何 App 都能註冊與呼叫，
+    // 自訂 scheme（family-health-note://join…）不算 app link：自訂 scheme 任何 App 都能註冊與呼叫，
     // 只有經 AASA／assetlinks 驗證過網域的 https 連結才有資格走進邀請與分享流程。
     if (
       url.protocol !== 'https:'
@@ -76,7 +78,7 @@ async function appLinkFingerprint(target: string): Promise<string> {
 }
 
 function readHandledFingerprints(storage: AppLinkStorage): string[] {
-  const raw = storage.getItem(NATIVE_APP_LINK_HANDLED_KEY)
+  const raw = readMigratedStorageValue(storage, NATIVE_APP_LINK_HANDLED_KEY, LEGACY_NATIVE_APP_LINK_HANDLED_KEY)
   if (!raw) return []
   const parsed: unknown = JSON.parse(raw)
   if (!Array.isArray(parsed)) return []
@@ -94,7 +96,7 @@ async function recordAppLink(target: string, storage: AppLinkStorage | undefined
     const seenBefore = handled.includes(fingerprint)
     // 重新點過的連結移到最後；只保留最近幾筆，避免同一個 session 點了很多邀請後 storage 無限長大。
     const next = [...handled.filter(value => value !== fingerprint), fingerprint].slice(-MAX_REMEMBERED_APP_LINKS)
-    storage.setItem(NATIVE_APP_LINK_HANDLED_KEY, JSON.stringify(next))
+    writeMigratedStorageValue(storage, NATIVE_APP_LINK_HANDLED_KEY, LEGACY_NATIVE_APP_LINK_HANDLED_KEY, JSON.stringify(next))
     return { seenBefore }
   } catch {
     return null

@@ -6,6 +6,76 @@
 
 # Changelog
 
+## [1.23.0](https://github.com/sunpochin/family-health-note/compare/jia-jian-log-v1.22.0...jia-jian-log-v1.23.0) (2026-12-23)
+
+
+### Features
+
+* **agents:** 完成階段 3 盲測消融與階段 4 散文修剪及機械化棘輪 ([#1530](https://github.com/sunpochin/family-health-note/issues/1530)) ([1e9f4f4](https://github.com/sunpochin/family-health-note/commit/1e9f4f4fe3a5c9446e6f3a0c2b84ad9e0bc455c1))
+* **agents:** 新增 Antigravity 多模型 GitHub PR 審查與自動修正工作流 ([336394b](https://github.com/sunpochin/family-health-note/commit/336394bb341047989fdb289e32550e6deaba5d4c))
+* **ai-demo:** 新增 Demo AI 安全防線互動沙盒與就診前 Grounded JSON Context 契約 ([cdf7e3f](https://github.com/sunpochin/family-health-note/commit/cdf7e3fdede84a4fef16e45af2249eb34b4f268e)), closes [#1544](https://github.com/sunpochin/family-health-note/issues/1544)
+* **ai-eval,docs:** 新增 pgvector 混合檢索 pre-filter 基準腳本與去識別除錯案例 ([#1540](https://github.com/sunpochin/family-health-note/issues/1540)) ([a2b418e](https://github.com/sunpochin/family-health-note/commit/a2b418e5e8127759cfa280981c029b69e5ef29b0))
+* **ai-eval:** add offline Python AI safety evaluation harness ([d3202c7](https://github.com/sunpochin/family-health-note/commit/d3202c75e061b9728af487985fd47d22de4f150f)), closes [#1478](https://github.com/sunpochin/family-health-note/issues/1478)
+* **ai-eval:** add pre-visit Top-3 LTR & red-flag guardrail POC ([#1501](https://github.com/sunpochin/family-health-note/issues/1501)) ([b6cac53](https://github.com/sunpochin/family-health-note/commit/b6cac5361011b018908dacd091589e9be598c54f))
+* **ai-eval:** upgrade ai-eval with canonical prompt, multimodal golden dataset, and benchmark compare ([e91514e](https://github.com/sunpochin/family-health-note/commit/e91514e236450d3098a13a681c09c7738f5d241a))
+* **ai-eval:** 新增合成血壓計 LCD 端側視覺與 INT8 量化棄權防呆 POC ([#1480](https://github.com/sunpochin/family-health-note/issues/1480)) ([1fd0908](https://github.com/sunpochin/family-health-note/commit/1fd09080fa77836a342d646461a87308ec004cf2))
+* **ai-eval:** 新增純合成照護時序特徵 SQL、寵物血糖 TIR 與 Z-score 異常偵測 Ablation POC ([#1498](https://github.com/sunpochin/family-health-note/issues/1498)) ([da45455](https://github.com/sunpochin/family-health-note/commit/da45455e79d092a45be971c1107b0d6beb0b3d1a))
+* **ai-eval:** 新增跨語照護口語 NER 蒸餾小模型與防樣板洩漏評測 POC ([#1500](https://github.com/sunpochin/family-health-note/issues/1500)) ([583e857](https://github.com/sunpochin/family-health-note/commit/583e857b9fb6d8589dcd2263b04d1e72c54f943c))
+* **ai-eval:** 新增零個資跨語藥品 Hybrid Search 與 patient_id Pre-filter 隔離評測 POC ([aaa866b](https://github.com/sunpochin/family-health-note/commit/aaa866b3dd4fd7afee1d4730db8a5557ba12abe6))
+* **dx:** 新增本地 Qwen 離線草稿小幫手 CLI ([#1527](https://github.com/sunpochin/family-health-note/issues/1527)) ([2764bab](https://github.com/sunpochin/family-health-note/commit/2764bab0849ed45afc25351b21fdfa4856d6b6b3))
+* **dx:** 落地 Token 效率架構（agent:pack、TECHNICAL.md 純索引化與 commit/push 雙層檢查） ([#1516](https://github.com/sunpochin/family-health-note/issues/1516)) ([634ab68](https://github.com/sunpochin/family-health-note/commit/634ab68df729ba6826fb3c1ff4163989239485bd))
+* **dx:** 補齊 ai-eval/ Python 的 agent:pack 符號摘要與 require-checks-pass pytest 快速路徑 ([#1529](https://github.com/sunpochin/family-health-note/issues/1529)) ([e2d6054](https://github.com/sunpochin/family-health-note/commit/e2d6054ac7224bc05ccd0c0662411ff1b1c5e0f8))
+* **medication-ai-draft:** 切換預設模型至 gemini-3.5-flash-lite 並於 responseSchema 加入欄位說明 ([9d85b06](https://github.com/sunpochin/family-health-note/commit/9d85b060c1265c37c12e5edb7ef3c83ec3ae4d24))
+* **portfolio:** 將高訊號 Python AI 評測與 FastAPI Sidecar 納入公開作品集產線 ([#1538](https://github.com/sunpochin/family-health-note/issues/1538)) ([c40b284](https://github.com/sunpochin/family-health-note/commit/c40b284d97b7386c1fab5fef62c066f593bcc2ee))
+* **types:** 新增 HouseholdId Branded Type 並收斂家庭／邀請／後台核心邊界 ([d377d29](https://github.com/sunpochin/family-health-note/commit/d377d29eecc1798f0407ae1d4129d9f072e6a85c))
+* **voice-sidecar:** add stateless FastAPI voice care sidecar and OpenAPI TS sync ([4824440](https://github.com/sunpochin/family-health-note/commit/4824440d8e9f474a270a8926e0c7c8b383a41915)), closes [#1479](https://github.com/sunpochin/family-health-note/issues/1479)
+* 導入 PatientId / UserId Branded Type 並套用於核心健康資料邊界 ([#1458](https://github.com/sunpochin/family-health-note/issues/1458)) ([367e648](https://github.com/sunpochin/family-health-note/commit/367e6487c2f00cc8e9072a25cfc472e8afd72ae5))
+* 為 localStorage JSON.parse 補齊執行期結構驗證與壞資料安全降級 ([#1457](https://github.com/sunpochin/family-health-note/issues/1457)) ([09f1eb3](https://github.com/sunpochin/family-health-note/commit/09f1eb36560cea4776bce086c82f529e9b72e3c7))
+* 移除重複第三方 Skill 並將 9 項面向代理規範機械化 ([00bad0c](https://github.com/sunpochin/family-health-note/commit/00bad0cf9f9c55cd4fc56b9cdb9fb850e30b467f)), closes [#1530](https://github.com/sunpochin/family-health-note/issues/1530)
+
+
+### Bug Fixes
+
+* **ai-eval:** address Codex review findings on grading, PII check, and CLI model precedence ([d2e32eb](https://github.com/sunpochin/family-health-note/commit/d2e32eb1f4623660af0f8ad2255080fa2aebed2e))
+* **ai-eval:** align raw/sanitized items, accept printed brand alias, and enforce coverage match ([da4eeea](https://github.com/sunpochin/family-health-note/commit/da4eeeab3cb518902580744980df641f8dc7fa83))
+* **ai-eval:** handle adjacent CJK national IDs and compound Chinese numerals ([6e1fb65](https://github.com/sunpochin/family-health-note/commit/6e1fb65dba85240ed3d950f69715934330384eac))
+* **ai-eval:** use httpx with verified TLS for live probe ([099ffb7](https://github.com/sunpochin/family-health-note/commit/099ffb7d1666d1b318fff892c75941236e87af0e))
+* **ai-eval:** 修正中文相鄰數字邊界與超大整數 float 溢位防護 ([#1478](https://github.com/sunpochin/family-health-note/issues/1478)) ([0ca6dca](https://github.com/sunpochin/family-health-note/commit/0ca6dca412ed25d4dedcb80656a4689de1d18d0a))
+* **ai-eval:** 修正印尼文 28 日基準窗與推論期緩衝覆寫語意 ([#1480](https://github.com/sunpochin/family-health-note/issues/1480)) ([410a678](https://github.com/sunpochin/family-health-note/commit/410a67843ffabbeabbac4ccf03449a307f4e4e60))
+* **ai-eval:** 對齊 pg_trgm 補空白 3-gram 切分並保留外觀刻痕否定詞語意 ([d68a61c](https://github.com/sunpochin/family-health-note/commit/d68a61c684cd5dd9bb93a06464ba9f122f71d05f))
+* **ai-eval:** 對齊 SQL 正規化全形與 mg 轉換並修正中文外觀形狀最長匹配 ([ea61c84](https://github.com/sunpochin/family-health-note/commit/ea61c844d9603ed384859fe2d0d32e2d270314a9))
+* **ai-eval:** 強化 benchmark 成分錯配、給藥部位安全差異與 thinking tokens 計費 ([d6cc184](https://github.com/sunpochin/family-health-note/commit/d6cc184b1bb31c99f6a071762e7a2611d0fbe83f)), closes [#1506](https://github.com/sunpochin/family-health-note/issues/1506) [#1497](https://github.com/sunpochin/family-health-note/issues/1497)
+* **ai-eval:** 正規化眼用＋外用相容途徑與排除否定禁令關鍵字 ([26f6c61](https://github.com/sunpochin/family-health-note/commit/26f6c6105f8fb3952a5c9f66550d8a956b76f486))
+* **ai-eval:** 補齊子句層級零樣板重疊檢查與半顆劑量錯漏致命判定 ([#1500](https://github.com/sunpochin/family-health-note/issues/1500)) ([caf0826](https://github.com/sunpochin/family-health-note/commit/caf08267cfdbff94fb5f88fe92a128cf8a958cb1))
+* **ai-eval:** 要求抽取到有效用藥動作後才計入用藥極性得分 ([#1500](https://github.com/sunpochin/family-health-note/issues/1500)) ([216efa8](https://github.com/sunpochin/family-health-note/commit/216efa87f66c96c668fd13243f9af6b221eb86fa))
+* **ci:** Vercel 部署改白名單並停用 codex-review-gate 進行中取消 ([fdb1f25](https://github.com/sunpochin/family-health-note/commit/fdb1f25474a72e27e37659687a41b10e15a68e32)), closes [#1547](https://github.com/sunpochin/family-health-note/issues/1547)
+* **dx:** 修正 require-checks-pass referenced tsconfig 型檢、複合 push 檢查與封存文件連結 ([#1516](https://github.com/sunpochin/family-health-note/issues/1516)) ([0d40ca6](https://github.com/sunpochin/family-health-note/commit/0d40ca6e21f5d910bffd35a76d29182f073797f1))
+* **dx:** 改用靜態 regex 解析 Python import 通過 Semgrep 檢查 ([#1529](https://github.com/sunpochin/family-health-note/issues/1529)) ([b8d3ecc](https://github.com/sunpochin/family-health-note/commit/b8d3ecc3d1fb5063e08296c4933c342f2e4da766))
+* **dx:** 禁止未提交工作樹覆蓋 HEAD 的獨立 git push 檢查 ([#1516](https://github.com/sunpochin/family-health-note/issues/1516)) ([d1409af](https://github.com/sunpochin/family-health-note/commit/d1409af340a879c5c23de76c185dcf1f98435092))
+* **dx:** 補齊 .env* 路徑封鎖與長文摘要階層式分批彙整 ([4f57ce5](https://github.com/sunpochin/family-health-note/commit/4f57ce5f418210098224e1fa261abb49433ccab2))
+* **dx:** 驗證符號連結與父目錄解析後路徑再讀寫檔案 ([b7c6f65](https://github.com/sunpochin/family-health-note/commit/b7c6f657fd6d44fd15b411ebc8c9808143ed6aa4))
+* **medication:** 中止取消中的 AI 藥袋辨識請求並加上三語額度提醒 ([#1452](https://github.com/sunpochin/family-health-note/issues/1452)) ([82c680f](https://github.com/sunpochin/family-health-note/commit/82c680fffe97acaad17bd0d5f2afa0c9260853c6))
+* **medication:** 改用條件式取消額度提示並強化 AbortError 防呆 ([#1474](https://github.com/sunpochin/family-health-note/issues/1474)) ([10ea622](https://github.com/sunpochin/family-health-note/commit/10ea62299d811df0877b7d3fb32ddda55eed7835))
+* **medication:** 補齊 medicationSequencePending 寫入白名單防呆與 cleanContext 單元測試 ([#1472](https://github.com/sunpochin/family-health-note/issues/1472)) ([edff1d7](https://github.com/sunpochin/family-health-note/commit/edff1d7668a047dd77b50b2ba15623b68e1e0ea1))
+* **voice-sidecar:** resolve PR [#1482](https://github.com/sunpochin/family-health-note/issues/1482) round 1 safety and extraction findings ([e26229b](https://github.com/sunpochin/family-health-note/commit/e26229b06f1253dadc917b68d221489dd367525f))
+* **voice-sidecar:** resolve PR [#1482](https://github.com/sunpochin/family-health-note/issues/1482) round 2 clinical, multipart, and contract findings ([2bf3cb9](https://github.com/sunpochin/family-health-note/commit/2bf3cb911f6c04811434fffe7554f90976b05af9))
+* **voice-sidecar:** 修復 PR [#1482](https://github.com/sunpochin/family-health-note/issues/1482) Round 3 18 項 P1 缺陷並補齊 osv-scanner.toml ([#1521](https://github.com/sunpochin/family-health-note/issues/1521)) ([83da0c2](https://github.com/sunpochin/family-health-note/commit/83da0c2ac16b91c140ab7060090edd6185870a37))
+* **voice-sidecar:** 修復 PR [#1524](https://github.com/sunpochin/family-health-note/issues/1524) Round 1 審查 4 項 P1 與 1 項 P2 缺陷 ([#1521](https://github.com/sunpochin/family-health-note/issues/1521)) ([5110260](https://github.com/sunpochin/family-health-note/commit/5110260bf63d0a06a4f043d7b4fc52e5e69ff84c))
+* **voice-sidecar:** 修復 PR [#1524](https://github.com/sunpochin/family-health-note/issues/1524) Round 2 餐後時段誤濾與連字號劑量解析缺陷 ([#1521](https://github.com/sunpochin/family-health-note/issues/1521)) ([9a669c9](https://github.com/sunpochin/family-health-note/commit/9a669c957751871963be65e872ff1572bf8549a3))
+* **voice-sidecar:** 修復 PR [#1524](https://github.com/sunpochin/family-health-note/issues/1524) Round 3 配水服藥、嵌套代詞否定與後置禁止語缺陷 ([#1521](https://github.com/sunpochin/family-health-note/issues/1521)) ([80d108d](https://github.com/sunpochin/family-health-note/commit/80d108d1c2c9c22a323a2ec3346a0ae98ea3cd45))
+* **voice-sidecar:** 修復 PR [#1536](https://github.com/sunpochin/family-health-note/issues/1536) Round 1 排便異常主詞邊界與混合飲水保留 ([#1522](https://github.com/sunpochin/family-health-note/issues/1522)) ([dd4a466](https://github.com/sunpochin/family-health-note/commit/dd4a466b550a6510d59128db540312565674177f))
+* **voice-sidecar:** 清理 PR [#1482](https://github.com/sunpochin/family-health-note/issues/1482) Round 3 遺留 8 項 P2 與 Dockerfile 白名單 ([#1522](https://github.com/sunpochin/family-health-note/issues/1522)) ([f012fa5](https://github.com/sunpochin/family-health-note/commit/f012fa525e94f99bf1fd55efd98cae30f99e9286))
+* 修復 medicationSequencePending 鍵順序比對迴歸與 brandedIds.test.ts 逾時 ([#1470](https://github.com/sunpochin/family-health-note/issues/1470)) ([00e136a](https://github.com/sunpochin/family-health-note/commit/00e136a2f06e1cfcf3eee79b20ebd13a5fc021c8))
+* 修正 RLS 遲到首期扣款測試的跨月日期斷言 ([5d7db0a](https://github.com/sunpochin/family-health-note/commit/5d7db0ada6f42aafc3f0aa2c6ae8bf4460e0862d))
+* 修正交接手冊調藥事實顯示、用藥序號 RPC 錯誤碼與手冊輪詢重疊 ([7c2897d](https://github.com/sunpochin/family-health-note/commit/7c2897df5d003d4eee104ebe557e35e0d2db7734))
+* 補齊 PendingSequenceUse 未知鍵白名單以維持讀取與 CAS 對稱 fail-closed ([#1470](https://github.com/sunpochin/family-health-note/issues/1470)) ([06e9655](https://github.com/sunpochin/family-health-note/commit/06e9655d475bc516c66ff21569519f436735c059))
+* 調整 v1.22.0 英文更新說明用詞通過 i18n 詞彙檢查 ([b9be15e](https://github.com/sunpochin/family-health-note/commit/b9be15ebfa3197cca741360c80c56ee04d793f45))
+
+
+### Performance Improvements
+
+* **medication:** 將 AI 藥袋辨識前端上傳縮圖上限調降至 1024px ([e1a1f22](https://github.com/sunpochin/family-health-note/commit/e1a1f228b40fcdcb87bb195dcd270f7975f3592c)), closes [#1532](https://github.com/sunpochin/family-health-note/issues/1532)
+
 ## [1.22.0](https://github.com/sunpochin/family-health-note/compare/jia-jian-log-v1.21.0...jia-jian-log-v1.22.0) (2026-12-18)
 
 

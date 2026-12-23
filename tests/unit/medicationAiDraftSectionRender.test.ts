@@ -598,3 +598,49 @@ describe('🔴 病人綁定（健康安全，必測項）', () => {
     view.unmount()
   })
 })
+
+describe('Demo 模式一鍵 AI 安全防線沙盒', () => {
+  test('正式登入模式（demoMode=false）不顯示一鍵 Demo 安全防線沙盒按鈕', () => {
+    demoMode = false
+    const view = renderHook(() => MedicationAiDraftSection({ patientId: 'patient-1', onApplyDraft: () => {} }), { defaultContext: LOCALE_CONTEXT_VALUE })
+    const content = textContent(view.current)
+    expect(content).not.toContain('一鍵體驗 AI 安全防線')
+    expect(content).not.toContain('安全防呆測試')
+    expect(content).not.toContain('跨病人攔截測試')
+    view.unmount()
+  })
+
+  test('點擊三個 Demo 沙盒情境可驗證標準草稿、越界劑量與姓名防呆，以及跨病人攔截，且切換病人會清空狀態', () => {
+    demoMode = true
+    let patientId = 'patient-1'
+    const view = renderHook(() => MedicationAiDraftSection({ patientId, onApplyDraft: () => {} }), { defaultContext: LOCALE_CONTEXT_VALUE })
+
+    // 1. 標準雙藥示範
+    view.act(() => fire(findButton(view.current, '標準雙藥示範'), 'onClick'))
+    expect(textContent(view.current)).toContain('Concor')
+    expect(textContent(view.current)).toContain('Exforge')
+    expect(invokeCalls).toEqual([])
+
+    // 2. 安全防呆測試：顯示越界劑量退回空白與姓名去識別化摘要
+    view.act(() => fire(findButton(view.current, '安全防呆測試'), 'onClick'))
+    const guardrailContent = textContent(view.current)
+    expect(guardrailContent).toContain('1 筆越界劑量已退回空白（拒絕夾值）')
+    expect(guardrailContent).toContain('1 欄病人姓名已去識別化')
+    expect(guardrailContent).toContain('Gentamicin Cream')
+    expect(guardrailContent).not.toContain('王美玲')
+
+    // 3. 跨病人攔截測試：必須丟棄不符的草稿並顯示攔截通知
+    view.act(() => fire(findButton(view.current, '跨病人攔截測試'), 'onClick'))
+    const mismatchContent = textContent(view.current)
+    expect(mismatchContent).toContain('已攔截並丟棄屬於其他病人的遲到 AI 草稿')
+    expect(mismatchContent).not.toContain('Glucophage')
+    expect(mismatchContent).not.toContain('安全攔截摘要')
+
+    // 切換病人時清除沙盒提示，不殘留上一位病人的狀態
+    patientId = 'patient-2'
+    view.rerender()
+    expect(textContent(view.current)).not.toContain('已攔截並丟棄屬於其他病人的遲到 AI 草稿')
+    expect(invokeCalls).toEqual([])
+    view.unmount()
+  })
+})

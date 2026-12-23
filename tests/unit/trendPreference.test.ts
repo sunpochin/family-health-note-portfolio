@@ -56,15 +56,15 @@ describe('trend period preference', () => {
 
   test('讀取合法期間，其他值回到七天預設', () => {
     expect(readTrendPeriod()).toBe(DEFAULT_TREND_PERIOD)
-    store.set('jiajianlog.trend-period', '28')
+    store.set('family-health-note.trend-period', '28')
     expect(readTrendPeriod()).toBe(28)
-    store.set('jiajianlog.trend-period', '30')
+    store.set('family-health-note.trend-period', '30')
     expect(readTrendPeriod()).toBe(DEFAULT_TREND_PERIOD)
   })
 
   test('儲存期間時只寫入數字字串', () => {
     saveTrendPeriod(42)
-    expect(store.get('jiajianlog.trend-period')).toBe('42')
+    expect(store.get('family-health-note.trend-period')).toBe('42')
   })
 
   test('storage 讀寫失敗不影響照護頁', () => {
@@ -82,18 +82,18 @@ describe('trend expanded preference', () => {
     expect(readTrendExpanded('blood-pressure')).toBe(true)
     expect(readTrendExpanded('temperature')).toBe(false)
     expect(readTrendExpanded('weight')).toBe(false)
-    expect(JSON.parse(store.get('jiajianlog.trend-expanded') ?? '')).toEqual({
+    expect(JSON.parse(store.get('family-health-note.trend-expanded') ?? '')).toEqual({
       'blood-pressure': true,
       temperature: false,
     })
   })
 
   test('空字串、錯誤 JSON 與非 true 值都安全回到收合', () => {
-    store.set('jiajianlog.trend-expanded', '')
+    store.set('family-health-note.trend-expanded', '')
     expect(readTrendExpanded('blood-pressure')).toBe(false)
-    store.set('jiajianlog.trend-expanded', '{bad json')
+    store.set('family-health-note.trend-expanded', '{bad json')
     expect(readTrendExpanded('blood-pressure')).toBe(false)
-    store.set('jiajianlog.trend-expanded', JSON.stringify({ 'blood-pressure': 'true' }))
+    store.set('family-health-note.trend-expanded', JSON.stringify({ 'blood-pressure': 'true' }))
     expect(readTrendExpanded('blood-pressure')).toBe(false)
   })
 

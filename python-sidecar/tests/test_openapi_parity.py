@@ -1,7 +1,7 @@
 """
 檔案用途：驗證已提交的 openapi.json 與 src/lib/ai/voiceSidecarTypes.ts 與 FastAPI schema 同步。
 所在層：python-sidecar/tests 跨語言契約防漂移測試層。
-主要關聯：jiajian_voice_sidecar.openapi_export、python-sidecar/openapi.json、
+主要關聯：family_health_note_voice_sidecar.openapi_export、python-sidecar/openapi.json、
          src/lib/ai/voiceSidecarTypes.ts。
 """
 
@@ -11,14 +11,14 @@ import json
 
 from fastapi.testclient import TestClient
 
-from jiajian_voice_sidecar.app import create_app
-from jiajian_voice_sidecar.openapi_export import (
+from family_health_note_voice_sidecar.app import create_app
+from family_health_note_voice_sidecar.openapi_export import (
     DEFAULT_OPENAPI_PATH,
     DEFAULT_TS_PATH,
     render_openapi_json,
     render_typescript_types,
 )
-from jiajian_voice_sidecar.schemas import (
+from family_health_note_voice_sidecar.schemas import (
     SanitizedErrorDetailResponse,
     SanitizedValidationErrorResponse,
 )

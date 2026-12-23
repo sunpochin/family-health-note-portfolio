@@ -16,7 +16,7 @@
 - 狀態：**排序完成；owner 已於 2026-09-26 對 §8 前三個問題做出決定；PR #971 的 Codex review 帶出兩個新問題（§8 第 4、5 項）待 owner 決定**（本文件不修改任何程式碼、migration 或設定，不開實作票，不關閉 #848；§7 各項仍待 owner 挑選開票）
 - 日期：2026-09-26
 - 基準：`origin/staging` commit `841d4109`（209 支 migration；原審查基準 `85a6359` 為 195 支，其間新增 14 支）
-- 追蹤：issue [#848](https://github.com/sunpochin/jia-jian-log/issues/848)
+- 追蹤：issue [#848](https://github.com/sunpochin/family-health-note/issues/848)
 - 上一輪：[`maintainability-review-2026-09.md`](./maintainability-review-2026-09.md) §7（2026-09-17）與 [`q4-2026-outcome-compression.md`](../product/q4-2026-outcome-compression.md) §7（2026-09-17）
 
 ## 0. ELI5（給完全不懂技術的人看）
@@ -31,9 +31,9 @@
 
 | 項目 | 現況（2026-09-26） | 對本文件的影響 |
 | --- | --- | --- |
-| A1 通知 delivery 語意 | ADR-007 的核准 PR [#966](https://github.com/sunpochin/jia-jian-log/pull/966) 仍 open（非 draft，開向 `staging`）；staging 上的 ADR 檔案仍寫 `Proposed`。實作票已開：#958–#963、#965 七張 `[Opus / Astra]`，#964 一張 `[Sonnet]`，票 7 沿用 #603 | 七張 Astra 票是 §5 產能計算的主要占用者 |
+| A1 通知 delivery 語意 | ADR-007 的核准 PR [#966](https://github.com/sunpochin/family-health-note/pull/966) 仍 open（非 draft，開向 `staging`）；staging 上的 ADR 檔案仍寫 `Proposed`。實作票已開：#958–#963、#965 七張 `[Opus / Astra]`，#964 一張 `[Sonnet]`，票 7 沿用 #603 | 七張 Astra 票是 §5 產能計算的主要占用者 |
 | A4 營運邊界 | #877 已完成（PR #893，2026-09-21）；#944 改為逐支部署；#950（自動開的缺 secret 票）仍 open | 不影響本文件排序 |
-| A7 audit 覆蓋 | ADR-008 的核准 PR [#970](https://github.com/sunpochin/jia-jian-log/pull/970) 仍 open；owner 決定本季實作，#967、#968 `[Opus / Astra]`，#969 `[Sonnet]` | 兩張 Astra 票；#967 會重新定義 `delete_user_account`，是 §3.2 A5 修補的可能落點 |
+| A7 audit 覆蓋 | ADR-008 的核准 PR [#970](https://github.com/sunpochin/family-health-note/pull/970) 仍 open；owner 決定本季實作，#967、#968 `[Opus / Astra]`，#969 `[Sonnet]` | 兩張 Astra 票；#967 會重新定義 `delete_user_account`，是 §3.2 A5 修補的可能落點 |
 
 ## 2. 方法與無法驗證的部分
 

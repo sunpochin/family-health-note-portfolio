@@ -22,8 +22,8 @@ let failRead = false
 let failRemove = false
 type Kind = 'notify' | 'rejected'
 const storageKey = (kind: Kind, id: string, owner = OWNER) => kind === 'notify'
-  ? `jia-jian.pending-blood-pressure.notify-problems.v2-${owner}-patient-${id}`
-  : `jia-jian.pending-blood-pressure.rejected-saves.v1-${owner}-record-${id}`
+  ? `family-health-note.pending-blood-pressure.notify-problems.v2-${owner}-patient-${id}`
+  : `family-health-note.pending-blood-pressure.rejected-saves.v1-${owner}-record-${id}`
 const rejection = (recordId: string, at = 1): RejectedBloodPressureSave => ({
   recordId, patientId: 'patient-a', at, error: { code: 'P0001', status: 400, message: 'daily_blood_pressure_limit' },
   limitBlockedReading: { patientId: 'patient-a', systolic: 185, diastolic: 105, pulse: 80, measuredAt: '2026-10-07T03:00:00.000Z' },

@@ -9,6 +9,7 @@
 */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LocalizedText } from '../../../lib/i18n'
+import type { HouseholdId } from '../../../types/ids'
 import {
   type AdminHousehold,
   type AdminHouseholdsResponse,
@@ -150,16 +151,16 @@ export function useHouseholdPremium(options: UseHouseholdPremiumOptions = {}) {
   const [loadError, setLoadError] = useState<LocalizedText | null>(null)
   const [refreshError, setRefreshError] = useState<LocalizedText | null>(null)
 
-  // Rule B：每個家庭各自的草稿、送出中、錯誤與「已儲存」提示，以 householdId 為鍵，互不干擾。
-  const [drafts, setDrafts] = useState<Record<string, HouseholdDraft>>({})
-  const [saving, setSaving] = useState<Record<string, boolean>>({})
-  const [saveErrors, setSaveErrors] = useState<Record<string, LocalizedText | null>>({})
-  const [savedNotices, setSavedNotices] = useState<Record<string, boolean>>({})
+  // Rule B：每個家庭各自的草稿、送出中、錯誤與「已儲存」提示，以 HouseholdId 為鍵，互不干擾且防止混入其他識別碼。
+  const [drafts, setDrafts] = useState<Partial<Record<HouseholdId, HouseholdDraft>>>({})
+  const [saving, setSaving] = useState<Partial<Record<HouseholdId, boolean>>>({})
+  const [saveErrors, setSaveErrors] = useState<Partial<Record<HouseholdId, LocalizedText | null>>>({})
+  const [savedNotices, setSavedNotices] = useState<Partial<Record<HouseholdId, boolean>>>({})
   // 衝突是「這個家庭現在有訂閱」的事實，不是草稿的錯誤：改草稿不清掉它（改成招待後仍要看得到「招待並終止訂閱」），
   // 只有寫入成功才清。
-  const [subscriptionConflicts, setSubscriptionConflicts] = useState<Record<string, HouseholdSubscriptionConflict | null>>({})
-  const [cancelRequestedNotices, setCancelRequestedNotices] = useState<Record<string, boolean>>({})
-  const [audits, setAudits] = useState<Record<string, HouseholdAuditState>>({})
+  const [subscriptionConflicts, setSubscriptionConflicts] = useState<Partial<Record<HouseholdId, HouseholdSubscriptionConflict | null>>>({})
+  const [cancelRequestedNotices, setCancelRequestedNotices] = useState<Partial<Record<HouseholdId, boolean>>>({})
+  const [audits, setAudits] = useState<Partial<Record<HouseholdId, HouseholdAuditState>>>({})
 
   const [killSwitchSaving, setKillSwitchSaving] = useState<Partial<Record<PaidFeature, boolean>>>({})
   const [killSwitchError, setKillSwitchError] = useState<LocalizedText | null>(null)
@@ -175,7 +176,7 @@ export function useHouseholdPremium(options: UseHouseholdPremiumOptions = {}) {
   const loadSequenceRef = useRef(0)
   // 稽核列表同樣會有多個讀取同時在飛（收合又展開、寫入成功後的重讀）；序號以家庭為單位，
   // 不同家庭的請求互不作廢，同一家庭只採用最後發出的那一個（#1196）。
-  const auditSequenceRef = useRef<Record<string, number>>({})
+  const auditSequenceRef = useRef<Partial<Record<HouseholdId, number>>>({})
 
   const loadHouseholds = useCallback(async (quiet: boolean) => {
     const sequence = ++loadSequenceRef.current
@@ -232,7 +233,7 @@ export function useHouseholdPremium(options: UseHouseholdPremiumOptions = {}) {
     setCancelRequestedNotices(current => ({ ...current, [household.householdId]: false }))
   }
 
-  const loadChanges = useCallback(async (householdId: string) => {
+  const loadChanges = useCallback(async (householdId: HouseholdId) => {
     const sequence = (auditSequenceRef.current[householdId] ?? 0) + 1
     auditSequenceRef.current[householdId] = sequence
     setAudits(current => ({
@@ -255,7 +256,7 @@ export function useHouseholdPremium(options: UseHouseholdPremiumOptions = {}) {
   }, [])
 
   // 第一次展開才讀；收合後再展開會重新讀，確保看到的是最新稽核（剛剛自己改過的那一筆也在）。
-  const toggleAudit = (householdId: string) => {
+  const toggleAudit = (householdId: HouseholdId) => {
     if (audits[householdId]?.open) {
       setAudits(current => {
         const existing = current[householdId]

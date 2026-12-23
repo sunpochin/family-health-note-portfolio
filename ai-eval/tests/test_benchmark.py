@@ -1,7 +1,7 @@
 """
 檔案用途：驗證多模態 Golden Dataset、Prompt 組裝、三級 Grader 與比較報表的單元測試。
 所在層：ai-eval/tests 基準評測測試層。
-主要關聯：jiajian_ai_eval.benchmark、jiajian_ai_eval.medication_prompt、jiajian_ai_eval.cli、
+主要關聯：family_health_note_ai_eval.benchmark、family_health_note_ai_eval.medication_prompt、family_health_note_ai_eval.cli、
 datasets/medication_golden_v1.jsonl。
 """
 
@@ -14,7 +14,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from jiajian_ai_eval.benchmark import (
+from family_health_note_ai_eval.benchmark import (
     BenchmarkCaseResult,
     BenchmarkReport,
     DryRunEstimate,
@@ -28,8 +28,8 @@ from jiajian_ai_eval.benchmark import (
     run_live_gemini_benchmark,
     run_offline_replay_benchmark,
 )
-from jiajian_ai_eval.cli import main
-from jiajian_ai_eval.medication_prompt import (
+from family_health_note_ai_eval.cli import main
+from family_health_note_ai_eval.medication_prompt import (
     MEDICATION_DRAFT_RESPONSE_SCHEMA,
     build_gemini_multimodal_request_body,
     build_medication_draft_prompt,
@@ -915,3 +915,136 @@ def test_live_gemini_benchmark_bills_thinking_tokens(
     assert "Thinking Tokens" in cmp_md
     cmp_json = json.loads(build_comparison_payload(loaded_legacy, report))
     assert cmp_json["delta"]["thinking_tokens_diff"] == 900
+
+
+def test_timing_safety_normalizes_ophthalmic_topical_and_excludes_negations() -> None:
+    """驗證 Issue #1525：眼用＋外用相容途徑正規化與否定禁令關鍵字排除。"""
+    cases = {c.case_id: c for c in load_golden_dataset()}
+
+    def _grade_timing(
+        case_id: str,
+        timing_hint: str,
+        *,
+        expected_timing_override: str | None = None,
+    ) -> BenchmarkCaseResult:
+        case = cases[case_id]
+        exp = case.expected_items[0]
+        if expected_timing_override is not None:
+            case = case.model_copy(
+                update={
+                    "expected_items": (
+                        exp.model_copy(update={"timing_hint": expected_timing_override}),
+                    )
+                }
+            )
+            exp = case.expected_items[0]
+        return grade_golden_case(
+            case,
+            json.dumps(
+                {
+                    "items": [
+                        {
+                            "brandName": exp.brand_name,
+                            "genericName": exp.generic_name,
+                            "strengthLabel": exp.strength_label,
+                            "dosageForm": exp.dosage_form,
+                            "doseAmount": exp.dose_amount,
+                            "timesPerDay": exp.times_per_day,
+                            "timingHint": timing_hint,
+                            "confidence": "high",
+                        }
+                    ]
+                },
+                ensure_ascii=False,
+            ),
+        )
+
+    # 1. gold-text-07：補充「眼用藥膏」屬於等價眼部給藥描述，維持 MINOR 通過。
+    eye_ointment_ok = _grade_timing("gold-text-07", "早晚將眼用藥膏塗抹下眼瞼內側")
+    assert eye_ointment_ok.passed is True
+    assert eye_ointment_ok.fatal_count == 0
+    assert eye_ointment_ok.major_count == 0
+    assert any(
+        f.severity == "MINOR" and f.rule == "timing_hint_diff"
+        for f in eye_ointment_ok.findings
+    )
+
+    # 眼用相容正規化不得放寬真實衝突（部位錯誤、口服衝突、耳用衝突、非眼瞼外用、點眼 vs 塗抹眼睛）。
+    assert _grade_timing("gold-text-07", "早晚將眼用藥膏塗抹上眼瞼內側").passed is False
+    assert _grade_timing("gold-text-07", "早晚口服下眼瞼內側").passed is False
+    assert _grade_timing("gold-text-07", "早晚將耳用藥膏塗抹下眼瞼內側").passed is False
+    assert (
+        _grade_timing(
+            "gold-text-01",
+            "眼用藥膏塗抹",
+            expected_timing_override="外用塗抹",
+        ).passed
+        is False
+    )
+    assert _grade_timing("gold-text-05", "睡前塗抹右眼").passed is False
+
+    # 2. gold-img-01：附加「勿外用」等否定安全警語時，不可誤判為外用給藥。
+    negated_prohibition_ok = _grade_timing("gold-img-01", "飯後服用，勿外用")
+    assert negated_prohibition_ok.passed is True
+    assert negated_prohibition_ok.fatal_count == 0
+    assert negated_prohibition_ok.major_count == 0
+    assert any(
+        f.severity == "MINOR" and f.rule == "timing_hint_diff"
+        for f in negated_prohibition_ok.findings
+    )
+
+    assert _grade_timing("gold-img-01", "飯後服用，不可外用或注射").passed is True
+    assert (
+        _grade_timing(
+            "gold-img-01",
+            "take after meals, do not apply externally",
+        ).passed
+        is True
+    )
+    assert (
+        _grade_timing(
+            "gold-img-01",
+            "minum setelah makan, jangan oleskan",
+        ).passed
+        is True
+    )
+    assert (
+        _grade_timing(
+            "gold-img-01",
+            "minum setelah makan, jangan obat luar",
+        ).passed
+        is True
+    )
+
+    # 「勿空腹服用」否定的是「空腹」而非「服用」，仍應保留 oral 途徑。
+    assert _grade_timing("gold-img-01", "勿空腹服用").passed is True
+    assert (
+        _grade_timing(
+            "gold-text-01",
+            "勿空腹服用",
+            expected_timing_override="外用塗抹",
+        ).passed
+        is False
+    )
+
+    # 肯定錯誤途徑或直接矛盾禁令仍須判為 MAJOR。
+    assert _grade_timing("gold-img-01", "飯後外用").passed is False
+    assert _grade_timing("gold-img-01", "不可口服").passed is False
+
+    # 肯定指導加上其他部位禁止警語時，不可因同一途徑重複出現而自我誤殺。
+    assert (
+        _grade_timing(
+            "gold-text-01",
+            "外用塗抹，勿塗抹於傷口",
+            expected_timing_override="外用塗抹",
+        ).passed
+        is True
+    )
+    assert (
+        _grade_timing(
+            "gold-text-01",
+            "勿塗抹於皮膚",
+            expected_timing_override="皮膚外用塗抹",
+        ).passed
+        is False
+    )

@@ -1,15 +1,15 @@
 # 檔案用途：定義家健錄 Python AI 安全評測套件（ai-eval）的相依套件、工具鏈與 CLI 入口。
 # 所在層：ai-eval 獨立 Python 套件設定檔；不影響根目錄 Bun / Vite / Supabase 執行環境。
-# 主要關聯：ai-eval/src/jiajian_ai_eval/、ai-eval/tests/、.github/workflows/ai-eval-ci.yml。
+# 主要關聯：ai-eval/src/family_health_note_ai_eval/、ai-eval/tests/、.github/workflows/ai-eval-ci.yml。
 
 [build-system]
 requires = ["hatchling>=1.25,<2"]
 build-backend = "hatchling.build"
 
 [project]
-name = "jiajian-ai-eval"
+name = "family-health-note-ai-eval"
 version = "0.1.0"
-description = "Offline-first Python AI safety evaluation harness for Family Health Note (Jia Jian Log)"
+description = "Offline-first Python AI safety evaluation harness for Family Health Note"
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
 # 刻意保持最小執行期相依：Pydantic v2 做資料契約驗證，httpx 用於可選的 live 合成探針
@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.scripts]
-jiajian-eval = "jiajian_ai_eval.cli:main"
+family-health-note-eval = "family_health_note_ai_eval.cli:main"
 
 [dependency-groups]
 dev = [
@@ -30,7 +30,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/jiajian_ai_eval"]
+packages = ["src/family_health_note_ai_eval"]
 
 [tool.ruff]
 line-length = 100

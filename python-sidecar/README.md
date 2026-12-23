@@ -31,5 +31,5 @@ uv sync --frozen
 uv run ruff check .
 uv run mypy src tests
 uv run pytest -v
-uv run jiajian-voice-openapi --check
+uv run family-health-note-voice-openapi --check
 ```

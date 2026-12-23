@@ -381,6 +381,8 @@ Premium 後每日次數大幅提升」，免費次數引用 `freeDailyLimit`、�
 `useEffect` 立刻清空已顯示的草稿與錯誤訊息，不等遲到的回應決定；(3) 照護者按下「套用」當下再比對一次，
 避免草稿顯示後才切換病人的空窗期。三處共用同一個純函式，避免各自重複比較邏輯而出現不一致。
 
+**Demo 一鍵 AI 安全防線沙盒（`src/lib/medication/medicationAiDemoScenarios.ts`）**：在 `/demo`（`isDemoMode() === true`）下，`MedicationAiDraftSection` 額外提供三個免上傳照片的合成情境按鈕（「標準雙藥示範」、「安全防呆測試」、「跨病人攔截測試」），供訪客直接重現越界劑量退回空白（拒絕夾值成 9）、虛構病人姓名後置去識別化、以及遲到回應未通過 `draftMatchesPatient` 時的自動丟棄流程；正式登入模式不渲染此區塊。
+
 **前端上傳照片壓縮上限（issue #1513、#1516、#1532）**：`MedicationAiDraftSection` 沿用 `prepareSingleCompressedImage(file, DRAFT_PHOTO_MAX_DIMENSION, DRAFT_PHOTO_MAX_BYTES)`，長邊上限由最初 `1800px` → `1280px`（`#1516`）進一步收斂至 **`1024px`**（`#1532`，`600 KiB` 上限不變）。依 `#1513` 實測，`1024px` 與 `1800px` 在 Gemini Vision 屬同一 `1,746` image prompt token 級距，卻可減少 `53.7%` 上傳檔案體積與行動網路延遲，Edge Function 端仍保留 `MAX_IMAGE_BYTES`（`2 MB`）作為伺服器防繞過上限。
 
 **辨識進行中取消與額度提醒（issue #1452、#1474）**：`MedicationAiDraftSection` 透過 `buildMedicationPhotoInvokeOptions(..., controller.signal)` 把 `AbortController.signal` 交給 `supabase.functions.invoke()`，照護者按取消、切換病人或元件卸載時都會立即中止瀏覽器端的網路請求。若是在本地壓縮（`preparing`）階段取消，不會送出網路請求也不顯示額度警告；若已進入 `analyzing`（非展示模式），即使前端中止連線，已抵達 Edge Function 的請求仍可能已寫入 `pending` call-log 計入當日配額，但若在剛進入 `analyzing` 等待 `getAccessToken()` 時立刻按取消，`fetch` 會於本機中止而未實際送出 HTTP 封包，因此取消後改以條件式三語文案（「若請求已送出，仍可能計入今日 AI 辨識次數」）提醒，避免重複取消重試意外耗盡額度。此外，在 `invoke()` 返回後優先檢查 `requestSeq` 並防禦性確認 `typeof context?.json === 'function'`，避免 `FunctionsFetchError`（`context` 為 `DOMException`）觸發 `TypeError`。不採用「取消時自動回補伺服器配額」的替代方案，以免破壞既有每日上限防濫用邊界或擴大為資料庫／Edge Function 權限變更。

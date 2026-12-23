@@ -19,7 +19,7 @@ S3 欄位見 care-timeline.md，S4／S5 見 lab-results.md。
 （`care_due_reminders`）都已是既有的不可篡改或獨立資料來源，缺的是把它們合併成一條時間序、
 印進報告的**讀取模型**。這是 #659（Clinical Care Ops 產品戰略重定位）五個施工單位（S1–S5）的第一張，
 純描述、無 schema 變更；S2（#686，規則引擎與措辭契約見 [`pre-visit-brief.md`](./pre-visit-brief.md)）
-已在這份時間序上疊加規則引擎，S3（#685）則以 `health_visit` 結構化欄位補上科別、院所與就醫類型（軌跡頁會顯示；醫師版報告的軌跡段目前讀不到這三欄，見 [#1035](https://github.com/sunpochin/jia-jian-log/issues/1035)）。軌跡頁（D 期，issue #735）
+已在這份時間序上疊加規則引擎，S3（#685）則以 `health_visit` 結構化欄位補上科別、院所與就醫類型（軌跡頁會顯示；醫師版報告的軌跡段目前讀不到這三欄，見 [#1035](https://github.com/sunpochin/family-health-note/issues/1035)）。軌跡頁（D 期，issue #735）
 另外用同一份合併去重邏輯衍生出不限報告視窗、不收斂事件型別的 `buildCareTrajectoryFeed`，
 取代原本的事件 tab；差異與取捨說明見 [`care-timeline.md`](./care-timeline.md) 的「軌跡頁」一節。
 
@@ -37,7 +37,7 @@ issue #684 的規劃文件是 [`docs/product/clinical-care-ops.md`](../product/c
 | 檢驗值資料表、R5 接法、健康存摺檢驗項目正規化（S4／S5） | [`lab-results.md`](./lab-results.md) |
 
 調藥紀錄的不可篡改性（append-only 的 `medication_plan_change_logs`、只有 SELECT policy、API role 只有 SELECT grant——
-INSERT／UPDATE／DELETE 與會繞過逐列觸發器的 `TRUNCATE`、`TRIGGER`／`REFERENCES`／`MAINTAIN` 都已收回（[#1036](https://github.com/sunpochin/jia-jian-log/issues/1036)）、時間線投影 1:1）在 S1 之前就已完成，
+INSERT／UPDATE／DELETE 與會繞過逐列觸發器的 `TRUNCATE`、`TRIGGER`／`REFERENCES`／`MAINTAIN` 都已收回（[#1036](https://github.com/sunpochin/family-health-note/issues/1036)）、時間線投影 1:1）在 S1 之前就已完成，
 S1 沒有新增任何機制，只在 `rls-authorization.sql` 補了一條「觸發器仍在」的完整性斷言（見下方驗證方式），
 證明就算權限層哪天被放寬，觸發器這層仍會擋下 UPDATE／DELETE。
 
@@ -109,6 +109,6 @@ S2 的 R1 規則需要每筆調藥前 7 天的血壓基線，且調藥本身可�
   1. 軌跡段出現且順序正確，三語切換無漏翻。
   2. 列印預覽 A4 保留該段、去掉按鈕。**分頁是否切斷單一項目尚未驗證**：`src/index.css` 的 `break-inside: avoid` 只套在少數區塊（`.record-day`、`.record-row`、`.print-report-chart`、`.print-source-footer`、`.care-handbook-section`），軌跡與摘要的項目沒有，屬已知缺口，不是必過項目。
   3. GPT 複製文字含該段；CSV 位元組不變。
-  4. 切換病人無殘留（目前有已知問題，見 [#1027](https://github.com/sunpochin/jia-jian-log/issues/1027)，修復前此項預期失敗）；`/demo` 從 fixture 渲染、Network 面板零失敗請求。
+  4. 切換病人無殘留（目前有已知問題，見 [#1027](https://github.com/sunpochin/family-health-note/issues/1027)，修復前此項預期失敗）；`/demo` 從 fixture 渲染、Network 面板零失敗請求。
   5. devtools 離線時顯示「無法讀取」而不是「沒有異動」。
   6. 封存病人頁維持唯讀。

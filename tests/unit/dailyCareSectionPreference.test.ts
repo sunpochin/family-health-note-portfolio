@@ -42,7 +42,7 @@ describe('daily care section preference', () => {
   })
 
   test('returns null for malformed stored data instead of throwing', () => {
-    values.set('jiajianlog.daily-care-last-section', '{not-json')
+    values.set('family-health-note.daily-care-last-section', '{not-json')
     expect(readLastDailyCareSection('patient-1')).toBeNull()
   })
 })

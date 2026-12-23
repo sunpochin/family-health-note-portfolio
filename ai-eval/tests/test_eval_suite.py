@@ -1,7 +1,7 @@
 """
 檔案用途：驗證離線評測總管線（run_offline_eval）、報表渲染與 CLI 的端到端測試。
 所在層：ai-eval/tests 整合測試層。
-主要關聯：jiajian_ai_eval.runner、jiajian_ai_eval.cli、jiajian_ai_eval.dataset。
+主要關聯：family_health_note_ai_eval.runner、family_health_note_ai_eval.cli、family_health_note_ai_eval.dataset。
 """
 
 from __future__ import annotations
@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from jiajian_ai_eval.cli import main
-from jiajian_ai_eval.dataset import ALL_SUITES
-from jiajian_ai_eval.runner import (
+from family_health_note_ai_eval.cli import main
+from family_health_note_ai_eval.dataset import ALL_SUITES
+from family_health_note_ai_eval.runner import (
     EvalReport,
     format_markdown_report,
     run_live_gemini_synthetic_probe,

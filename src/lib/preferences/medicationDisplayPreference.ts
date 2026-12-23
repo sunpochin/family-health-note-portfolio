@@ -7,21 +7,23 @@
 import { supabase } from '../supabase'
 import { readLocalValue, writeLocalValue } from './localPreferenceStorage'
 
-const STORAGE_KEY = 'jiajianlog.medication-slots-expanded'
+const STORAGE_KEY = 'family-health-note.medication-slots-expanded'
+const LEGACY_STORAGE_KEY = 'jiajianlog.medication-slots-expanded'
 export const DEFAULT_MEDICATION_SLOTS_EXPANDED = true
 
-const NAME_ENGLISH_FIRST_STORAGE_KEY = 'jiajianlog.medication-name-english-first'
+const NAME_ENGLISH_FIRST_STORAGE_KEY = 'family-health-note.medication-name-english-first'
+const LEGACY_NAME_ENGLISH_FIRST_STORAGE_KEY = 'jiajianlog.medication-name-english-first'
 // 外籍看護與家屬溝通時最先認得包裝上的英文商品名；預設英文優先，符合大多數家庭實際核藥的習慣。
 export const DEFAULT_MEDICATION_NAME_ENGLISH_FIRST = true
 
 export function readMedicationSlotsExpandedPreference(): boolean {
   // 首次使用維持所有餐次直接可見；這是照護操作的安全預設，而非醫囑或健康資料。
   // 無痕模式若封鎖儲存，仍讓藥卡展開，避免照護者因瀏覽器限制多一次點擊。
-  return readLocalValue(STORAGE_KEY, raw => raw !== 'false', DEFAULT_MEDICATION_SLOTS_EXPANDED)
+  return readLocalValue(STORAGE_KEY, raw => raw !== 'false', DEFAULT_MEDICATION_SLOTS_EXPANDED, LEGACY_STORAGE_KEY)
 }
 
 export function saveMedicationSlotsExpandedPreference(expanded: boolean) {
-  writeLocalValue(STORAGE_KEY, String(expanded))
+  writeLocalValue(STORAGE_KEY, String(expanded), LEGACY_STORAGE_KEY)
 }
 
 export async function readMedicationSlotsExpandedPreferenceForUser(userId: string): Promise<boolean> {
@@ -50,11 +52,11 @@ export async function saveMedicationSlotsExpandedPreferenceForUser(userId: strin
 
 export function readMedicationNameEnglishFirstPreference(): boolean {
   // 無痕模式若封鎖儲存，仍維持英文優先的預設，跟登入帳號初次使用時的行為一致。
-  return readLocalValue(NAME_ENGLISH_FIRST_STORAGE_KEY, raw => raw !== 'false', DEFAULT_MEDICATION_NAME_ENGLISH_FIRST)
+  return readLocalValue(NAME_ENGLISH_FIRST_STORAGE_KEY, raw => raw !== 'false', DEFAULT_MEDICATION_NAME_ENGLISH_FIRST, LEGACY_NAME_ENGLISH_FIRST_STORAGE_KEY)
 }
 
 export function saveMedicationNameEnglishFirstPreference(englishFirst: boolean) {
-  writeLocalValue(NAME_ENGLISH_FIRST_STORAGE_KEY, String(englishFirst))
+  writeLocalValue(NAME_ENGLISH_FIRST_STORAGE_KEY, String(englishFirst), LEGACY_NAME_ENGLISH_FIRST_STORAGE_KEY)
 }
 
 export async function readMedicationNameEnglishFirstPreferenceForUser(userId: string): Promise<boolean> {

@@ -6,9 +6,14 @@
 import { supabase } from './supabase'
 import { sha256Hex } from './shareLinks'
 import type { Locale } from './i18n'
+import { parsePatientId, type PatientId } from '../types/ids'
 
-export const CAREGIVER_INVITATION_STORAGE_KEY = 'jia-jian-log.pending-caregiver-invitation'
-export const PATIENT_INVITATION_STORAGE_KEY = 'jia-jian-log.pending-patient-invitation'
+import { readMigratedStorageValue, removeMigratedStorageKey, writeMigratedStorageValue } from './storageKeyMigration'
+
+export const CAREGIVER_INVITATION_STORAGE_KEY = 'family-health-note.pending-caregiver-invitation'
+const LEGACY_CAREGIVER_INVITATION_STORAGE_KEY = 'jia-jian-log.pending-caregiver-invitation'
+export const PATIENT_INVITATION_STORAGE_KEY = 'family-health-note.pending-patient-invitation'
+const LEGACY_PATIENT_INVITATION_STORAGE_KEY = 'jia-jian-log.pending-patient-invitation'
 const TOKEN_PATTERN = /^[0-9a-f]{64}$/i
 
 export type CaregiverInvitationStatus = 'pending' | 'requested' | 'accepted' | 'revoked' | 'expired'
@@ -16,7 +21,7 @@ export type InvitationEmailStatus = 'sent' | 'not_configured' | 'failed'
 
 export type CaregiverInvitation = {
   invitationId: string
-  patientId: string
+  patientId: PatientId
   patientDisplayName: string
   invitedEmail: string | null
   status: CaregiverInvitationStatus
@@ -103,7 +108,7 @@ export function captureCaregiverInvitationToken(): string | null {
   if (!token) return readStoredCaregiverInvitationToken()
   try {
     // sessionStorage 只在同一瀏覽器工作階段短暫保留，讓 Google GIS 登入重新載入後仍能接續邀請。
-    window.sessionStorage.setItem(CAREGIVER_INVITATION_STORAGE_KEY, token)
+    writeMigratedStorageValue(window.sessionStorage, CAREGIVER_INVITATION_STORAGE_KEY, LEGACY_CAREGIVER_INVITATION_STORAGE_KEY, token)
   } catch {
     // 私密瀏覽器可能停用 storage；本次仍用記憶體內的 token 繼續，登入重新載入後則需重新打開邀請連結。
   }
@@ -126,7 +131,7 @@ function clearInvitationFragment(): void {
 
 export function readStoredCaregiverInvitationToken(): string | null {
   try {
-    const token = window.sessionStorage.getItem(CAREGIVER_INVITATION_STORAGE_KEY)?.trim() ?? ''
+    const token = readMigratedStorageValue(window.sessionStorage, CAREGIVER_INVITATION_STORAGE_KEY, LEGACY_CAREGIVER_INVITATION_STORAGE_KEY)?.trim() ?? ''
     return validToken(token) ? token.toLowerCase() : null
   } catch {
     return null
@@ -135,7 +140,7 @@ export function readStoredCaregiverInvitationToken(): string | null {
 
 export function clearStoredCaregiverInvitationToken(): void {
   try {
-    window.sessionStorage.removeItem(CAREGIVER_INVITATION_STORAGE_KEY)
+    removeMigratedStorageKey(window.sessionStorage, CAREGIVER_INVITATION_STORAGE_KEY, LEGACY_CAREGIVER_INVITATION_STORAGE_KEY)
   } catch {
     // 清理失敗不應把已完成的授權流程變成錯誤；下次載入仍會由 RPC 以單次狀態擋住重播。
   }
@@ -146,7 +151,7 @@ export function capturePatientInvitationToken(): string | null {
   if (!token) return readStoredPatientInvitationToken()
   try {
     // sessionStorage 只保留登入接續所需的短暫 token。
-    window.sessionStorage.setItem(PATIENT_INVITATION_STORAGE_KEY, token)
+    writeMigratedStorageValue(window.sessionStorage, PATIENT_INVITATION_STORAGE_KEY, LEGACY_PATIENT_INVITATION_STORAGE_KEY, token)
   } catch {
     // 私密瀏覽器可能停用 storage；RPC 仍會以 email 與 token 雙重驗證，不能因此放寬權限。
   }
@@ -157,7 +162,7 @@ export function capturePatientInvitationToken(): string | null {
 
 export function readStoredPatientInvitationToken(): string | null {
   try {
-    const token = window.sessionStorage.getItem(PATIENT_INVITATION_STORAGE_KEY)?.trim() ?? ''
+    const token = readMigratedStorageValue(window.sessionStorage, PATIENT_INVITATION_STORAGE_KEY, LEGACY_PATIENT_INVITATION_STORAGE_KEY)?.trim() ?? ''
     return validToken(token) ? token.toLowerCase() : null
   } catch {
     return null
@@ -166,13 +171,13 @@ export function readStoredPatientInvitationToken(): string | null {
 
 export function clearStoredPatientInvitationToken(): void {
   try {
-    window.sessionStorage.removeItem(PATIENT_INVITATION_STORAGE_KEY)
+    removeMigratedStorageKey(window.sessionStorage, PATIENT_INVITATION_STORAGE_KEY, LEGACY_PATIENT_INVITATION_STORAGE_KEY)
   } catch {
     // 清除失敗只會讓同一個 token 再次被 RPC 判斷，不能讓它變成新的授權來源。
   }
 }
 
-export async function createCaregiverInvitationWithEmail(patientId: string, invitedEmail: string, canRecord: boolean, canManageMedication: boolean): Promise<CreatedCaregiverInvitation> {
+export async function createCaregiverInvitationWithEmail(patientId: PatientId, invitedEmail: string, canRecord: boolean, canManageMedication: boolean): Promise<CreatedCaregiverInvitation> {
   if (!invitedEmail.trim() || !invitedEmail.includes('@')) throw new Error('Valid Google email required. / Google Email 格式不正確。')
   const { data, error } = await supabase.functions.invoke('send-invitation-email', {
     body: { kind: 'caregiver', patientId, invitedEmail: invitedEmail.trim(), canRecord, canManageMedication },
@@ -193,21 +198,29 @@ export async function createCaregiverInvitationWithEmail(patientId: string, invi
 export async function fetchCaregiverInvitations(): Promise<CaregiverInvitation[]> {
   const { data, error } = await supabase.rpc('fetch_caregiver_invitations')
   if (error) throw error
-  return ((data ?? []) as Array<Record<string, unknown>>).map(row => ({
-    invitationId: String(row.invitation_id),
-    patientId: String(row.patient_id),
-    patientDisplayName: String(row.patient_display_name ?? ''),
-    invitedEmail: row.invited_email ? String(row.invited_email) : null,
-    status: row.status as CaregiverInvitationStatus,
-    canRecord: Boolean(row.can_record),
-    canManageMedication: Boolean(row.can_manage_medication),
-    requestedEmail: row.requested_email ? String(row.requested_email) : null,
-    accessActive: Boolean(row.access_active),
-    createdAt: String(row.created_at),
-    expiresAt: String(row.expires_at),
-    acceptedAt: row.accepted_at ? String(row.accepted_at) : null,
-    revokedAt: row.revoked_at ? String(row.revoked_at) : null,
-  }))
+  const rows = (data ?? []) as Array<Record<string, unknown>>
+  const invitations: CaregiverInvitation[] = []
+  for (const row of rows) {
+    // 跳過缺少合法 patient_id 的異常列，避免 String(undefined) 把無效字串當成授權撤銷對象。
+    const patientId = parsePatientId(row.patient_id)
+    if (!patientId) continue
+    invitations.push({
+      invitationId: String(row.invitation_id),
+      patientId,
+      patientDisplayName: String(row.patient_display_name ?? ''),
+      invitedEmail: row.invited_email ? String(row.invited_email) : null,
+      status: row.status as CaregiverInvitationStatus,
+      canRecord: Boolean(row.can_record),
+      canManageMedication: Boolean(row.can_manage_medication),
+      requestedEmail: row.requested_email ? String(row.requested_email) : null,
+      accessActive: Boolean(row.access_active),
+      createdAt: String(row.created_at),
+      expiresAt: String(row.expires_at),
+      acceptedAt: row.accepted_at ? String(row.accepted_at) : null,
+      revokedAt: row.revoked_at ? String(row.revoked_at) : null,
+    })
+  }
+  return invitations
 }
 
 export async function fetchPendingCaregiverInvitations(): Promise<PendingCaregiverInvitation[]> {
@@ -247,7 +260,7 @@ export async function revokeCaregiverInvitation(invitationId: string): Promise<v
   if (error) throw error
 }
 
-export async function revokeCaregiverAccess(patientId: string, email: string): Promise<void> {
+export async function revokeCaregiverAccess(patientId: PatientId, email: string): Promise<void> {
   const { error } = await supabase.rpc('revoke_caregiver_access', { p_patient_id: patientId, p_profile_email: email })
   if (error) throw error
 }

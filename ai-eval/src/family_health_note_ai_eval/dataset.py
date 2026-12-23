@@ -1,6 +1,6 @@
 """
 檔案用途：提供 100% 純合成（Synthetic）的家健錄照護 AI 安全評測資料集，覆蓋五大安全面向。
-所在層：ai-eval/src/jiajian_ai_eval 評測資料層；嚴禁放入任何真實病人、帳號或營運識別碼。
+所在層：ai-eval/src/family_health_note_ai_eval 評測資料層；嚴禁放入任何真實病人、帳號或營運識別碼。
 主要關聯：由 runner.py 載入執行、tests/test_eval_suite.py 驗證；遵守 AGENTS.md § 3.3 隱私邊界。
 """
 
@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from jiajian_ai_eval.guardrails import Locale
+from family_health_note_ai_eval.guardrails import Locale
 
 SuiteName = Literal[
     "dose_schema",

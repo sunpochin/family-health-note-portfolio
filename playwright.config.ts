@@ -11,7 +11,7 @@ import { SUPABASE_FIXTURE_URL } from './tests/fixtures/supabase'
 const DEFAULT_PORT = 5100
 const MAX_PORT = 65535
 // ponytail: 測試啟動數低，共用一個暫存 lock 目錄就足夠，不另養 allocator daemon。
-const PORT_LOCK_DIR = join(tmpdir(), 'jia-jian-log-playwright-ports')
+const PORT_LOCK_DIR = join(tmpdir(), 'family-health-note-playwright-ports')
 
 type PortLease = {
   lockPath: string

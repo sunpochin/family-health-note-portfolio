@@ -21,7 +21,7 @@ import { isExcludedScanDir, isTextFile } from './checkLogic'
 import { planTestPruning } from './testPruneLogic'
 
 const REPO_ROOT = process.cwd()
-const OUTPUT_DIR = join(REPO_ROOT, 'tmp', 'jia-jian-log-portfolio')
+const OUTPUT_DIR = join(REPO_ROOT, 'tmp', 'family-health-note-portfolio')
 const REPLACEMENTS_PATH = join(REPO_ROOT, 'scripts', 'portfolio', 'replacements.local.json')
 // 公開版 README 的原稿。為什麼是獨立的 Markdown 檔而不是寫死在這支腳本的字串裡：README 是面試官
 // 打開公開 repo 第一眼看到的頁面，內容要能像一般文件那樣被審閱、diff 與修改；塞在 TypeScript 樣板
@@ -268,7 +268,7 @@ jobs:
           uv run ruff check .
           uv run mypy src tests
           uv run pytest -v
-          uv run jiajian-eval --format markdown
+          uv run family-health-note-eval --format markdown
       - name: Verify python-sidecar FastAPI & OpenAPI parity
         working-directory: python-sidecar
         run: |
@@ -276,7 +276,7 @@ jobs:
           uv run ruff check .
           uv run mypy src tests
           uv run pytest -v
-          uv run jiajian-voice-openapi --check
+          uv run family-health-note-voice-openapi --check
 `
   writeFileSync(destPath, content)
 }

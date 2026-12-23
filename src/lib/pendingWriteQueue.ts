@@ -7,6 +7,7 @@
 */
 import { isRetryableWriteError } from './dataErrors'
 import { patientScopedCacheKey } from './localCache'
+import { safeRemoveStorageKey } from './storageJson'
 import type { PatientId } from '../types/ids'
 
 /**
@@ -70,12 +71,15 @@ export function normalizePendingOwner(email: string): string {
 
 export function createPendingWriteQueue<T extends PendingWriteBase>({
   namespace,
+  legacyNamespace,
   logLabel,
   isValid,
   isSameWrite,
 }: {
-  /** localStorage key 前綴；改名等於丟掉使用者手機上尚未同步的資料，已上線的 namespace 不能改。 */
+  /** localStorage key 前綴。 */
   namespace: string
+  /** 舊版 key 前綴；讀取與列舉僅於記憶體合併（保持無副作用），僅在實際寫入時遷移並於新鍵寫入成功後清除舊鍵。 */
+  legacyNamespace?: string
   /** console 訊息標籤，例如 'blood pressure pending queue'。 */
   logLabel: string
   /** 逐筆驗證讀回來的資料；壞掉或舊版形狀的項目直接略過，不把來路不明的物件當成健康紀錄重送。 */
@@ -86,6 +90,12 @@ export function createPendingWriteQueue<T extends PendingWriteBase>({
   function storageKey(patientId: PatientId, recordedBy: string): string {
     // storage key 也要帶 patient_id；只靠讀取時 filter 仍可能讓同一瀏覽器的不同病人共用一個健康資料桶。
     return patientScopedCacheKey(namespace, patientId, normalizePendingOwner(recordedBy))
+  }
+
+  function legacyStorageKey(patientId: PatientId, recordedBy: string): string | null {
+    return legacyNamespace
+      ? patientScopedCacheKey(legacyNamespace, patientId, normalizePendingOwner(recordedBy))
+      : null
   }
 
   function readKey(key: string): T[] {
@@ -102,13 +112,38 @@ export function createPendingWriteQueue<T extends PendingWriteBase>({
     }
   }
 
+  function mergeById(legacyRecords: T[], currentRecords: T[]): T[] {
+    const byId = new Map<string, T>()
+    // 舊紀錄先入 map、新鍵紀錄後蓋，確保較新的狀態（例如撤回標記或 notified）優先保留。
+    for (const record of legacyRecords) byId.set(record.id, record)
+    for (const record of currentRecords) byId.set(record.id, record)
+    return [...byId.values()]
+  }
+
   function readQueue(patientId: PatientId, recordedBy: string): T[] {
-    return readKey(storageKey(patientId, recordedBy))
+    const current = readKey(storageKey(patientId, recordedBy))
+    const oldKey = legacyStorageKey(patientId, recordedBy)
+    if (!oldKey) return current
+    let oldRaw: string | null
+    try {
+      oldRaw = localStorage.getItem(oldKey)
+    } catch (error) {
+      console.warn('[%s read error]', logLabel, error)
+      return current
+    }
+    if (oldRaw === null) return current
+    const legacy = readKey(oldKey)
+    if (legacy.length === 0) return current
+    // 讀取路徑嚴禁寫入或搬遷儲存：例如 useMedicationQueueCoordinator 初始化會無鎖讀取全帳號佇列，
+    // 若在此直接覆寫新鍵，可能把另一分頁同時寫入的最新紀錄蓋掉；搬遷統一交由 writeQueue 在寫入時完成。
+    return mergeById(legacy, current)
   }
 
   function writeQueue(patientId: PatientId, recordedBy: string, records: T[]): boolean {
     try {
       localStorage.setItem(storageKey(patientId, recordedBy), JSON.stringify(records))
+      const oldKey = legacyStorageKey(patientId, recordedBy)
+      if (oldKey) safeRemoveStorageKey(localStorage, oldKey)
       return true
     } catch (error) {
       // 沒有可用的本機儲存時不能假裝已建立離線備份，呼叫端會保留輸入錯誤狀態讓使用者重試。
@@ -130,17 +165,18 @@ export function createPendingWriteQueue<T extends PendingWriteBase>({
    */
   // 與 patientScopedCacheKey 的組法同源：namespace、`patient-<id>`、owner 以 `-` 相接。
   const keyPrefix = `${namespace}-patient-`
+  const legacyKeyPrefix = legacyNamespace ? `${legacyNamespace}-patient-` : null
 
   function isStorageKey(key: string | null): boolean {
-    return key !== null && key.startsWith(keyPrefix)
+    if (key === null) return false
+    return key.startsWith(keyPrefix) || (legacyKeyPrefix !== null && key.startsWith(legacyKeyPrefix))
   }
 
   function ownerKeys(owner: string): string[] {
-    const prefix = keyPrefix
     const suffix = `-${owner}`
     try {
       return Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
-        .filter((key): key is string => key !== null && key.startsWith(prefix) && key.endsWith(suffix))
+        .filter((key): key is string => key !== null && isStorageKey(key) && key.endsWith(suffix))
     } catch (error) {
       // 列舉失敗時退回「沒有其他病人」：畫面上這位的佇列仍由 flush 直接讀它自己的桶，不受影響。
       // 格式字串用常數、標籤當參數：Semgrep unsafe-formatstring 會擋「第一個參數不是字面值」的 console 呼叫（security-ci）。
@@ -157,7 +193,9 @@ export function createPendingWriteQueue<T extends PendingWriteBase>({
       // 改用桶內紀錄自己的 patient_id 反推：recorded_by 必須是這個帳號（擋掉上述別人的桶），
       // 而且這個 key 正是那位病人的桶（放錯桶的紀錄不算，否則會列出一個讀不到東西的病人）。
       for (const record of readKey(key)) {
-        if (record.recorded_by !== owner || storageKey(record.patient_id, owner) !== key) continue
+        const expectedNewKey = storageKey(record.patient_id, owner)
+        const expectedLegacyKey = legacyStorageKey(record.patient_id, owner)
+        if (record.recorded_by !== owner || (key !== expectedNewKey && key !== expectedLegacyKey)) continue
         const queuedAt = Date.parse(record.queued_at)
         const previous = oldestByPatient.get(record.patient_id)
         if (previous === undefined || queuedAt < previous) oldestByPatient.set(record.patient_id, queuedAt)

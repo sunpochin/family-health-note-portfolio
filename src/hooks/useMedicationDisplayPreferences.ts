@@ -27,6 +27,10 @@ import {
   DEFAULT_CAREGIVER_DENSITY_MODE,
 } from '../lib/preferences/caregiverDensityPreference'
 import { buildDemoTutorialSteps } from '../lib/demoTutorialSteps'
+import { readMigratedStorageValue, writeMigratedStorageValue } from '../lib/storageKeyMigration'
+
+const DEMO_TUTORIAL_STORAGE_KEY = 'family-health-note.demo-tutorial'
+const LEGACY_DEMO_TUTORIAL_STORAGE_KEY = 'jia-jian-log-demo-tutorial'
 
 interface UseMedicationDisplayPreferencesParams {
   isDemoMode: boolean
@@ -63,11 +67,11 @@ export function useMedicationDisplayPreferences({ isDemoMode, userId, locale, st
 
       // 繁體中文註解：觸發展示模式的初次教學導覽。
       // 步驟內容住在 src/lib/demoTutorialSteps.ts，跟設定頁的重播入口共用同一份定義。
-      const hasSeenTutorial = localStorage.getItem('jia-jian-log-demo-tutorial')
+      const hasSeenTutorial = readMigratedStorageValue(globalThis.localStorage, DEMO_TUTORIAL_STORAGE_KEY, LEGACY_DEMO_TUTORIAL_STORAGE_KEY)
       if (!hasSeenTutorial) {
         setTimeout(() => {
           startTutorial(buildDemoTutorialSteps({ locale, getActivePatientId }))
-          localStorage.setItem('jia-jian-log-demo-tutorial', 'true')
+          writeMigratedStorageValue(globalThis.localStorage, DEMO_TUTORIAL_STORAGE_KEY, LEGACY_DEMO_TUTORIAL_STORAGE_KEY, 'true')
         }, 500)
       }
       return

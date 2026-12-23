@@ -10,7 +10,8 @@ import timezone from 'dayjs/plugin/timezone'
 import { careDateKey } from './careDay'
 import { TZ } from './timezone'
 import { getSession } from './session'
-import { isJsonRecord, parseStorageJson, safeRemoveStorageKey } from './storageJson'
+import { isJsonRecord, parseStorageJson } from './storageJson'
+import { readMigratedStorageValue, removeMigratedStorageKey, writeMigratedStorageValue } from './storageKeyMigration'
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -40,7 +41,8 @@ export function getBloodPressureMeasurementSessionKey(patientId: string, at = Da
   return `${careDateKey(date)}-${getSession(date.hour())}-${patientId}`
 }
 
-const STORAGE_KEY = 'jia-jian-log-blood-pressure-measurement-session'
+const STORAGE_KEY = 'family-health-note.blood-pressure-measurement-session'
+const LEGACY_STORAGE_KEY = 'jia-jian-log-blood-pressure-measurement-session'
 
 function parseBloodPressureMeasurementSession(value: unknown): BloodPressureMeasurementSession | null {
   if (!isJsonRecord(value)) return null
@@ -76,17 +78,17 @@ function parseBloodPressureMeasurementSession(value: unknown): BloodPressureMeas
 export function readBloodPressureMeasurementSession(): BloodPressureMeasurementSession | null {
   if (typeof window === 'undefined') return null
   try {
-    const raw = window.sessionStorage.getItem(STORAGE_KEY)
+    const raw = readMigratedStorageValue(window.sessionStorage, STORAGE_KEY, LEGACY_STORAGE_KEY)
     if (!raw) return null
     const parsed = parseStorageJson(raw)
     if (!parsed.ok) {
-      safeRemoveStorageKey(window.sessionStorage, STORAGE_KEY)
+      removeMigratedStorageKey(window.sessionStorage, STORAGE_KEY, LEGACY_STORAGE_KEY)
       return null
     }
     const session = parseBloodPressureMeasurementSession(parsed.value)
     if (!session) {
       // 壞掉或欄位型別不符的倒數暫存直接清除，避免重整後卡住或把錯值帶進第二次量測。
-      safeRemoveStorageKey(window.sessionStorage, STORAGE_KEY)
+      removeMigratedStorageKey(window.sessionStorage, STORAGE_KEY, LEGACY_STORAGE_KEY)
       return null
     }
     return session
@@ -99,7 +101,7 @@ export function saveBloodPressureMeasurementSession(session: BloodPressureMeasur
   if (typeof window === 'undefined') return
   // 為什麼只放 sessionStorage：倒數是這次裝置操作的暫時狀態，不應變成跨日或跨裝置的健康紀錄。
   try {
-    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session))
+    writeMigratedStorageValue(window.sessionStorage, STORAGE_KEY, LEGACY_STORAGE_KEY, JSON.stringify(session))
   } catch (error) {
     // 儲存空間被封鎖時仍保留記憶體狀態，不能讓已成功寫入的血壓卡在 saving。
     console.warn('[blood pressure session persistence skipped]', error)
@@ -109,7 +111,7 @@ export function saveBloodPressureMeasurementSession(session: BloodPressureMeasur
 export function clearBloodPressureMeasurementSession() {
   if (typeof window === 'undefined') return
   try {
-    window.sessionStorage.removeItem(STORAGE_KEY)
+    removeMigratedStorageKey(window.sessionStorage, STORAGE_KEY, LEGACY_STORAGE_KEY)
   } catch (error) {
     console.warn('[blood pressure session persistence clear skipped]', error)
   }
