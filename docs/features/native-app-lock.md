@@ -20,10 +20,10 @@
 | --- | --- |
 | 原生碼寫在 `ios/App/App/AppLockPlugin.swift`，不裝 npm plugin | Capacitor 沒有官方生物辨識 plugin；社群套件要引入整包第三方原生碼與 npm 供應鏈。本功能只需要 Apple 的 `LAContext`，自己寫約百行即可逐行審（ADR-004、`docs/agents/skill-security.md` 的最小外部依賴原則）。不改 `package.json`，`cap sync` 漂移守門（#815）不受影響。 |
 | plugin 在 `AppBridgeViewController.capacitorDidLoad()` 手動註冊 | Capacitor 只自動註冊 npm 套件內的 plugin；App target 內的 plugin 必須由 `CAPBridgeViewController` 子類別註冊，`SceneDelegate` 因此改用這個子類別。 |
-| 設定與「最後進背景時間」存在這台裝置的 localStorage | 功能只在共用裝置才有意義，換人登入同一支手機鎖仍要在；它不改變健康判讀，屬 AGENTS.md 生理數值對象綁定不變量的「純介面偏好」例外。時間要持久化，否則「從多工畫面滑掉再重開」就能繞過。 |
-| 找不到進背景時間或裝置時鐘被往回調 → 上鎖 | 無法證明還在逾時內時 fail closed。 |
+| 設定、「最後進背景時間」與持久化上鎖旗標存在這台裝置的 localStorage | 功能只在共用裝置才有意義，換人登入同一支手機鎖仍要在；它不改變健康判讀，屬 AGENTS.md 生理數值對象綁定不變量的「純介面偏好」例外。`family-health-note.app-lock.last-background-at` 持久化離開時間；`family-health-note.app-lock.locked`（無舊鍵）持久化「目前處於上鎖態」旗標，防止強關重開或 deep-link reload 繞過。 |
+| 找不到進背景時間、裝置時鐘倒退或上鎖旗標為 true／異常／不可讀 → 上鎖 | 無法證明已解鎖且仍在逾時內時 fail closed。上鎖旗標只在 `authenticateAppLock()` 回傳 `'success'`（同時刷新 `lastBackgroundAt` 為解鎖當下）或 `'unavailable'`（且關閉設定已寫入生效）時清除；取消、失敗或 `saveAppLockPreference` 異動都不會清除它。 |
 | 兩層遮蔽 | JS 在 `appStateChange(inactive)` 就畫出遮罩（控制中心、多工畫面）；原生在 `didEnterBackground` 加一層空白 view，保證 iOS 拍多工畫面截圖前已蓋住。原生不在 `willResignActive` 遮，因為 Face ID 對話框本身也會觸發它。 |
-| 離開時間在 `appStateChange(inactive)` 就記，`pause` 只當備援且不覆寫 | `pause` 是進背景後才送進 WebView 的 JS 事件；WebView 先被系統暫停時，它會延到回來才和 `resume` 一起送達，記下的就變成回來的時間，放一小時也不鎖。inactive 發生時 App 還在前景；Face ID 對話框造成的 inactive 只會讓時間記得更早，只可能多鎖。 |
+| 離開時間只在未上鎖態（`!lockedRef.current`）的 `appStateChange(inactive)` 寫入，`pause` 只當備援且不覆寫 | `pause` 是進背景後才送進 WebView 的 JS 事件；WebView 先被系統暫停時，它會延到回來才和 `resume` 一起送達，記下的就變成回來的時間，放一小時也不鎖。反之，已上鎖態彈出 Face ID 對話框或滑開多工畫面也會觸發 `inactive`／`pause`，若仍覆寫 `lastBackgroundAt`，取消驗證後強關重開就會因「經過時間 < 逾時」而繞過鎖定；`stampedSinceActive` 也只在實際寫入後設為 true，避免跳過的 `inactive` 誤擋解鎖後的 `pause` 備援。 |
 | 「要不要上鎖」只在 `resume` 判斷 | Face ID 對話框只觸發 inactive／active，不會觸發 pause／resume，否則每次解鎖都會再鎖一次。 |
 | 每輪上鎖只自動彈一次驗證 | 使用者按取消後若自動再彈，會變成關不掉的迴圈；之後改用畫面上的「解鎖」按鈕。 |
 | 底下的 App 保持掛載，`#root` 設 `inert`＋`aria-hidden` | 未存的表單草稿不會因上鎖消失；遮罩用 portal 放在 `#root` 外，鍵盤焦點與讀屏器都碰不到底下的健康數值。 |
@@ -51,6 +51,7 @@
 4. 按取消：不會自動再彈；按「解鎖」才重試。
 4a. 把 App 留在背景**超過逾時**（例如設 1 分鐘、放 2 分鐘以上，讓系統有機會暫停 WebView）再回來：一定要上鎖。單元測試用 mock 依序送事件，抓不到真實的延遲送達，必須在 Simulator／實機確認。
 5. 超過逾時後從多工畫面把 App 滑掉再開：第一個畫面就是鎖定畫面，沒有閃出健康數值。
+5a. 已進入鎖定畫面後取消 Face ID，滑開多工畫面強制關閉 App 並立即（3 秒內）重開：第一個畫面必須仍是鎖定畫面，不得繞過驗證。
 6. 三種語言切換檢查設定卡與鎖定畫面文字。
 
-自動化測試：`tests/unit/appLockPreference.test.ts`（設定與逾時純函式）、`tests/unit/useAppLock.test.ts`（生命週期狀態機）、`tests/unit/appLockGateRender.test.ts`（Web／Android 不渲染）。
+自動化測試：`tests/unit/appLockPreference.test.ts`（設定、持久化上鎖旗標與逾時純函式）、`tests/unit/useAppLock.test.ts`（生命週期狀態機與對抗式繞過回歸測試）、`tests/unit/appLockGateRender.test.ts`（Web／Android 不渲染）。

@@ -13,6 +13,7 @@ from family_health_note_ai_eval.guardrails import Locale
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 SourceMode = Literal["care_log", "clinical_visit"]
+ExtractorMode = Literal["deterministic", "openai_compat", "openai_compat_fallback"]
 StoolColorFlag = Literal["normal", "black_tarry", "bloody", "pale", "unknown"]
 DosageUnit = Literal["tablet", "capsule", "drop", "unknown"]
 MedicationRoute = Literal["oral", "ophthalmic", "topical", "unknown"]
@@ -145,6 +146,7 @@ class VoiceCareDraftResponse(BaseModel):
     # 不設預設值，讓 OpenAPI required 與 TS 型別將其鎖定為不可省略之 true。
     human_review_required: Literal[True]
     source_mode: SourceMode
+    extractor_mode: ExtractorMode = "deterministic"
     locale: Locale
     redacted_transcript: str
     blood_pressure: BloodPressureDraft | None = None

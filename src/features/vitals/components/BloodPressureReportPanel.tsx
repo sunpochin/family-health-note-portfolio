@@ -13,6 +13,7 @@
 */
 import { useEffect, useMemo, useState } from 'react'
 import { useBpRecords } from '../../../hooks/useBpRecords'
+import { useLatestRequest } from '../../../hooks/useLatestRequest'
 import { common, useI18n } from '../../../lib/i18n'
 import { summarizeBpRecords } from '../../../lib/dashboardStats'
 import { careDateKey } from '../../../lib/careDay'
@@ -22,6 +23,7 @@ import type { PatientIdentity } from '../../../lib/auth'
 import type { PatientId } from '../../../types/ids'
 import { DashboardChart } from './DashboardChart'
 import { DashboardStatsCards } from './DashboardStatsCards'
+import { PersonalBpBaselineCard } from './PersonalBpBaselineCard'
 import { RecordReport } from './RecordReport'
 import { ReportExportActions } from './ReportExportActions'
 import { usePreVisitSources } from '../hooks/usePreVisitSources'
@@ -29,6 +31,16 @@ import { useAddBriefToVisitQuestions } from '../hooks/useAddBriefToVisitQuestion
 import { isDemoPatientId } from '../../../lib/demoData'
 import { BpStandardProvider, useBpEvaluator } from '../hooks/useBpEvaluator'
 import { Icon } from '../../../components/ui/Icon'
+
+interface PatientBoundListState<T> {
+  patientId: PatientId
+  data: T[]
+  loading: boolean
+  error: unknown
+}
+
+const EMPTY_MEDICATION_CHANGES: MedicationPlanChangeLogView[] = []
+const EMPTY_CURRENT_MEDICATIONS: MedicationPlanView[] = []
 
 /**
  * 這個面板自己掛一層 BpStandardProvider，不依賴 App.tsx 那一層。
@@ -54,7 +66,8 @@ export function BloodPressureReportPanel(props: {
 }) {
   return (
     <BpStandardProvider patientId={props.patientId}>
-      <BloodPressureReportPanelContent {...props} />
+      {/* 以 patientId 作為 key，確保切換對象時整組內部 hook（含尚未改造的 useBpRecords）與 UI 篩選狀態一起歸零重建。 */}
+      <BloodPressureReportPanelContent key={props.patientId} {...props} />
     </BpStandardProvider>
   )
 }
@@ -72,9 +85,20 @@ function BloodPressureReportPanelContent({ patientId, days, subjectLabel, careRe
   const { text } = useI18n()
   const { records, loading, error, isOfflineData, cacheUpdatedAt, refetch } = useBpRecords(days, patientId, refreshVersion)
   const evaluator = useBpEvaluator()
-  const [medicationChanges, setMedicationChanges] = useState<MedicationPlanChangeLogView[]>([])
-  const [currentMedications, setCurrentMedications] = useState<MedicationPlanView[]>([])
-  const { events: trajectoryEvents, sourceStatus: trajectorySourceStatus, baselineRecords, dueReminders, labResults, window: preVisitWindow } = usePreVisitSources(patientId, days)
+  const medicationRequest = useLatestRequest()
+  const [medicationReloadToken, setMedicationReloadToken] = useState(0)
+  // 用藥狀態與來源 patientId 綁在同一個物件裡，切換對象的同一 render frame 即可同步排除舊病人資料，不依賴 effect 時機。
+  const [medicationHistoryState, setMedicationHistoryState] = useState<PatientBoundListState<MedicationPlanChangeLogView> | null>(null)
+  const [currentMedicationsState, setCurrentMedicationsState] = useState<PatientBoundListState<MedicationPlanView> | null>(null)
+  const preVisitSources = usePreVisitSources(patientId, days)
+  const {
+    events: trajectoryEvents,
+    sourceStatus: trajectorySourceStatus,
+    baselineRecords,
+    dueReminders,
+    labResults,
+    window: preVisitWindow,
+  } = preVisitSources
   // 就診前摘要（S2）只服務人類病人——寵物用藥與提醒規則不同（規劃文件 §5.2 驗收條件「非人類病人隱藏」），
   // null 讓 RecordReport 完全不渲染這個區塊，而不是渲染一個永遠空白的區塊。這個限制對 S4 的 R5
   // （檢驗值規則）同樣適用：檢驗值白名單模組本身就人類限定（見 dailyCareModules.ts）。
@@ -83,52 +107,122 @@ function BloodPressureReportPanelContent({ patientId, days, subjectLabel, careRe
   // 沒有種子也對 anon 撤銷了寫入，硬打只會產生注定失敗的請求。
   const questionAdoptionEnabled = allowQuestionAdoption && isHumanPatient && Boolean(userEmail) && !isDemoPatientId(patientId)
   const briefAdoption = useAddBriefToVisitQuestions(patientId, { enabled: questionAdoptionEnabled, onAdded: onQuestionAdopted })
+
+  const isEvaluatorReady = !evaluator.loading && evaluator.patientId === patientId
+  const isPreVisitReady = !preVisitSources.loading && preVisitSources.patientId === patientId
+  const isMedicationHistoryReady = medicationHistoryState !== null && medicationHistoryState.patientId === patientId && !medicationHistoryState.loading
+  const isCurrentMedicationsReady = currentMedicationsState !== null && currentMedicationsState.patientId === patientId && !currentMedicationsState.loading
+  const isPanelReady = !loading && isEvaluatorReady && isPreVisitReady && isMedicationHistoryReady && isCurrentMedicationsReady
+
+  // useBpRecords 尚未回傳來源 patientId（獨立任務維護），這裡額外核對每筆 record.patient_id，
+  // 避免未重掛或快取污染時把其他對象的血壓混進統計、報告與匯出。
+  const hasForeignBpRecord = records.some(record => record.patient_id !== patientId)
+  const alignedRecords = useMemo(
+    () => records.filter(record => record.patient_id === patientId),
+    [records, patientId],
+  )
+  const medicationChanges = isMedicationHistoryReady ? medicationHistoryState.data : EMPTY_MEDICATION_CHANGES
+  const currentMedications = isCurrentMedicationsReady ? currentMedicationsState.data : EMPTY_CURRENT_MEDICATIONS
+  const medicationHistoryError = medicationHistoryState?.patientId === patientId ? medicationHistoryState.error : null
+  const currentMedicationsError = currentMedicationsState?.patientId === patientId ? currentMedicationsState.error : null
+  const hasMedicationError = medicationHistoryError != null || currentMedicationsError != null
+  const hasPreVisitError = preVisitSources.patientId === patientId && preVisitSources.error != null
+
   const preVisitBriefItems = useMemo<PreVisitBriefItem[] | null>(() => {
-    if (!isHumanPatient || !preVisitWindow.start || !preVisitWindow.end) return null
-    return buildPreVisitBrief(records, trajectoryEvents, preVisitWindow, {
+    if (!isHumanPatient || !isPanelReady || hasForeignBpRecord || !preVisitWindow.start || !preVisitWindow.end) return null
+    return buildPreVisitBrief(alignedRecords, trajectoryEvents, preVisitWindow, {
       baselineRecords,
       dueReminders,
       sourceStatus: trajectorySourceStatus,
       labResults,
       standardResolver: evaluator.resolver,
     })
-  }, [isHumanPatient, records, trajectoryEvents, preVisitWindow, baselineRecords, dueReminders, trajectorySourceStatus, labResults, evaluator.resolver])
+  }, [isHumanPatient, isPanelReady, hasForeignBpRecord, alignedRecords, trajectoryEvents, preVisitWindow, baselineRecords, dueReminders, trajectorySourceStatus, labResults, evaluator.resolver])
 
   useEffect(() => {
-    let cancelled = false
-    readMedicationHistory(patientId).then(data => {
-      if (!cancelled) setMedicationChanges(data)
-    })
-    readMedicationDay(patientId, careDateKey()).then(day => {
-      if (!cancelled) setCurrentMedications(day.plans)
-    })
-    return () => { cancelled = true }
-  }, [patientId])
+    const isCurrent = medicationRequest.begin()
+    // 切換對象或重試當下立即重置為目前病人的 loading 態，確保不殘留舊病人的用藥清單或錯誤。
+    setMedicationHistoryState({ patientId, data: EMPTY_MEDICATION_CHANGES, loading: true, error: null })
+    setCurrentMedicationsState({ patientId, data: EMPTY_CURRENT_MEDICATIONS, loading: true, error: null })
 
-  // Codex review（PR #905，P1）：判讀標準還沒讀到時，原本整頁照常渲染、判讀靜默退回一般成人標準。
-  // 報告與匯出是交給醫師的輸出，用一份還不知道對不對的門檻算出「偏高幾筆／平均」再印出去，
-  // 比多等半秒糟得多，所以這一頁連同標準一起等。讀取**失敗**則不擋畫面（空白報告更糟），
-  // 改成明講 ＋ 可重試 ＋ 停用匯出，見下方。
-  if (loading || evaluator.loading) return <p role="status" className="text-sm text-slate-500">{text(common.loading)}</p>
+    readMedicationHistory(patientId)
+      .then(data => {
+        if (!isCurrent()) return
+        setMedicationHistoryState({ patientId, data, loading: false, error: null })
+      })
+      .catch(err => {
+        console.error('[bp report medication history read error]', err)
+        if (!isCurrent()) return
+        setMedicationHistoryState({ patientId, data: EMPTY_MEDICATION_CHANGES, loading: false, error: err })
+      })
+
+    readMedicationDay(patientId, careDateKey())
+      .then(day => {
+        if (!isCurrent()) return
+        setCurrentMedicationsState({ patientId, data: day.plans, loading: false, error: null })
+      })
+      .catch(err => {
+        console.error('[bp report current medication read error]', err)
+        if (!isCurrent()) return
+        setCurrentMedicationsState({ patientId, data: EMPTY_CURRENT_MEDICATIONS, loading: false, error: err })
+      })
+
+    return () => { medicationRequest.invalidate() }
+  }, [patientId, medicationReloadToken, medicationRequest])
+
+  // Codex review（PR #905，P1）：判讀標準還沒讀到時，原本整頁照常渲染、判讀靜默退回一般成人標準；
+  // 後來發現若不等 preVisitSources 與用藥清單，當新病人命中本地血壓快取時會把「新病人血壓＋舊病人用藥／摘要」
+  // 混裝輸出給醫師或 GPT。必須等血壓、判讀標準、preVisitSources 與兩份用藥查詢全部對齊目前 patientId 且非 loading
+  // 才渲染內容。讀取**失敗**則不擋畫面（空白報告更糟），改成明講 ＋ 可重試 ＋ 停用匯出，見下方。
+  if (!isPanelReady) return <p role="status" className="text-sm text-slate-500">{text(common.loading)}</p>
   if (error) return <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
     {error}
     {/* 重試是報告讀取失敗時的主要恢復入口，保留 44px 觸控高度。 */}
     <button type="button" className="ml-3 inline-flex min-h-11 items-center font-semibold underline" onClick={refetch}>{text(common.retry)}</button>
   </p>
 
-  const summary = summarizeBpRecords(records, evaluator.resolver)
-  // 標準讀不到時不得匯出：CSV 與 GPT 摘要會在每一列印出判讀標準，
-  // 那份檔案會離開 app 進到醫師手上，不能帶著一份我們自己都不確定的判讀出去。
-  const canExport = Boolean(userEmail) && evaluator.error == null
+  const summary = summarizeBpRecords(alignedRecords, evaluator.resolver)
+  // 任一關鍵來源（判讀標準、preVisitSources、用藥清單或血壓歸屬）異常時不得匯出：
+  // CSV、GPT 摘要與結構化 JSON 會離開 app 進到醫師手上，不能帶著未對齊或不完整的內容出去。
+  const canExport = Boolean(userEmail)
+    && isPanelReady
+    && !hasForeignBpRecord
+    && evaluator.error == null
+    && !hasPreVisitError
+    && !hasMedicationError
 
   return (
     <div className="space-y-4">
+      {hasForeignBpRecord && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800" role="alert">
+          <p className="font-semibold">{text({ id: 'Data tekanan darah tidak sesuai pasien', zh: '血壓紀錄對象不一致', en: 'Blood pressure record mismatch' })}</p>
+          <p className="mt-0.5">{text({ id: 'Sebagian catatan tekanan darah yang diterima bukan milik pasien ini, telah disembunyikan, dan ekspor dinonaktifkan. Silakan muat ulang.', zh: '部分讀到的血壓紀錄不屬於目前照護對象，已排除顯示並停用匯出，請重新載入。', en: 'Some loaded blood pressure records do not belong to the current care recipient. They were hidden and export is disabled; please reload.' })}</p>
+          <button type="button" className="mt-1 inline-flex min-h-11 items-center font-semibold underline" onClick={refetch}>{text(common.retry)}</button>
+        </div>
+      )}
+
       {evaluator.error != null && (
         <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800" role="alert">
           <p className="font-semibold">{text({ id: 'Standar penilaian tidak terbaca', zh: '判讀標準讀取失敗', en: 'Could not read the interpretation standard' })}</p>
           <p className="mt-0.5">{text({ id: 'Warna dan hitungan di bawah sementara memakai standar dewasa umum, bukan target pasien ini. Ekspor dinonaktifkan sampai berhasil dibaca.', zh: '以下顏色與統計暫時以一般成人標準計算，不是這位照護對象的目標。讀取成功前停用匯出。', en: 'The colours and counts below temporarily use the general adult standard, not this person’s target. Export is disabled until it loads.' })}</p>
           {/* 判讀標準失敗時的重試會恢復血壓報告正確性，按鈕至少 44px 高。 */}
           <button type="button" className="mt-1 inline-flex min-h-11 items-center font-semibold underline" onClick={() => evaluator.reload()}>{text(common.retry)}</button>
+        </div>
+      )}
+
+      {hasPreVisitError && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800" role="alert">
+          <p className="font-semibold">{text({ id: 'Data sebelum kontrol tidak terbaca', zh: '就診前資料讀取失敗', en: 'Could not read pre-visit data' })}</p>
+          <p className="mt-0.5">{text({ id: 'Riwayat medis terbaru dan ringkasan sebelum kontrol gagal dibaca sehingga tidak disertakan di bawah. Ekspor dinonaktifkan sampai berhasil dibaca.', zh: '無法讀取近期的醫療軌跡與就診前摘要資料，以下報告未含這些內容。讀取成功前停用匯出。', en: 'Recent medical trajectory and pre-visit summary data failed to load and are excluded below. Export is disabled until they load.' })}</p>
+          <button type="button" className="mt-1 inline-flex min-h-11 items-center font-semibold underline" onClick={preVisitSources.reload}>{text(common.retry)}</button>
+        </div>
+      )}
+
+      {hasMedicationError && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800" role="alert">
+          <p className="font-semibold">{text({ id: 'Data obat tidak terbaca', zh: '用藥資料讀取失敗', en: 'Could not read medication data' })}</p>
+          <p className="mt-0.5">{text({ id: 'Daftar obat saat ini atau riwayat perubahan obat gagal dibaca sehingga grafik dan laporan di bawah mungkin tidak lengkap. Ekspor dinonaktifkan sampai berhasil dibaca.', zh: '無法讀取目前藥單或藥單異動紀錄，以下圖表與報告可能未含完整用藥資訊。讀取成功前停用匯出。', en: 'Current medications or medication change history failed to load, so the chart and report below may be incomplete. Export is disabled until they load.' })}</p>
+          <button type="button" className="mt-1 inline-flex min-h-11 items-center font-semibold underline" onClick={() => setMedicationReloadToken(token => token + 1)}>{text(common.retry)}</button>
         </div>
       )}
 
@@ -155,7 +249,7 @@ function BloodPressureReportPanelContent({ patientId, days, subjectLabel, careRe
       {/* 輸出工具列放在面板最上方（在錯誤／離線提示之後，讓使用者先看到資料狀態再按），
           不必捲過趨勢圖、統計卡與逐日明細才找得到「複製摘要」。 */}
       <ReportExportActions
-        records={records}
+        records={alignedRecords}
         subjectLabel={subjectLabel}
         selectedDays={days}
         canExport={canExport}
@@ -166,10 +260,10 @@ function BloodPressureReportPanelContent({ patientId, days, subjectLabel, careRe
         preVisitBriefItems={preVisitBriefItems}
       />
 
-      {records.length === 0
+      {alignedRecords.length === 0
         ? <p className="text-sm text-slate-500">{text({ id: 'Belum ada catatan tekanan darah pada rentang ini.', zh: '這個區間還沒有血壓紀錄。', en: 'No blood pressure records in this range yet.' })}</p>
         : <DashboardChart
-            records={records}
+            records={alignedRecords}
             days={days}
             subjectLabel={subjectLabel}
             isOfflineData={isOfflineData}
@@ -178,8 +272,15 @@ function BloodPressureReportPanelContent({ patientId, days, subjectLabel, careRe
 
       <DashboardStatsCards summary={summary} />
 
+      <PersonalBpBaselineCard
+        key={patientId}
+        patientId={patientId}
+        isHumanPatient={isHumanPatient}
+        refreshVersion={refreshVersion}
+      />
+
       <RecordReport
-        records={records}
+        records={alignedRecords}
         subjectLabel={subjectLabel}
         selectedDays={days}
         isOfflineData={isOfflineData}

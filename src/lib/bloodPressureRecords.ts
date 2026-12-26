@@ -59,19 +59,38 @@ function saveTimeoutError(timeoutMs: number): Error & { code: string; status: nu
   return Object.assign(new Error(`AbortError: blood pressure save timed out after ${timeoutMs} ms`), { name: 'AbortError', code: '', status: 0 })
 }
 
-export async function insertBloodPressureRecord(payload: BloodPressureInsertPayload, { timeoutMs = BLOOD_PRESSURE_SAVE_TIMEOUT_MS }: { timeoutMs?: number } = {}): Promise<'inserted' | 'already-existed'> {
+function abortSaveError(signal: AbortSignal): Error & { code: string; status: number } {
+  const reason = signal.reason instanceof Error ? signal.reason.message : ''
+  const message = reason.startsWith('AbortError: ') ? reason : 'AbortError: blood pressure save aborted'
+  return Object.assign(new Error(message), { name: 'AbortError', code: '', status: 0 })
+}
+
+export async function insertBloodPressureRecord(
+  payload: BloodPressureInsertPayload,
+  { timeoutMs = BLOOD_PRESSURE_SAVE_TIMEOUT_MS, signal: externalSignal }: { timeoutMs?: number; signal?: AbortSignal } = {},
+): Promise<'inserted' | 'already-existed'> {
+  if (externalSignal?.aborted) throw abortSaveError(externalSignal)
   // 同一個 signal 管 INSERT 與 23505 後的回讀：整個呼叫合計不超過 timeoutMs，不是各自重新計時。
   // 不能只靠 abort：supabase-js 送資料請求前會先 await 取得／更新 access token，那一段不收這個 signal，
   // 登入 session 到期、token refresh 在弱網路卡住時，abort 了也沒有人會回來（Codex App 獨立審查 P1）。
   // 所以整個呼叫再跟一個明確的期限競速：到期就 abort 並立刻以可重試的錯誤結束，這筆進佇列、同一個 UUID 之後重送；
   // 遲到的那個 promise 自己吞掉結果，不變成 unhandled rejection。
+  // 呼叫端傳入外部 signal（登出／卸載／換帳號）時同步中止內部 request，避免舊帳號請求卡在背景或隨後繼續寫入。
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
+  let onExternalAbort: (() => void) | undefined
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       controller.abort()
       reject(saveTimeoutError(timeoutMs))
     }, timeoutMs)
+    if (externalSignal) {
+      onExternalAbort = () => {
+        controller.abort()
+        reject(abortSaveError(externalSignal))
+      }
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true })
+    }
   })
   const attempt = insertWithSignal(payload, controller.signal)
   attempt.catch(() => {})
@@ -79,6 +98,7 @@ export async function insertBloodPressureRecord(payload: BloodPressureInsertPayl
     return await Promise.race([attempt, deadline])
   } finally {
     clearTimeout(timer)
+    if (externalSignal && onExternalAbort) externalSignal.removeEventListener('abort', onExternalAbort)
   }
 }
 

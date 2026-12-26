@@ -14,7 +14,7 @@ import { LatestVitals } from '../components/LatestVitals'
 import { VitalReading } from '../components/VitalReading'
 import { DailyBloodPressureRecords } from '../components/DailyBloodPressureRecords'
 import { VoiceInputDraft } from '../components/VoiceInputDraft'
-import { readShowVoiceInputPreference } from '../../../lib/preferences/careHelperPreferences'
+import { readShowVoiceInputPreference, subscribeShowVoiceInputPreference } from '../../../lib/preferences/careHelperPreferences'
 import { BpSaveNotices } from '../components/BpSaveNotices'
 import { ModuleTrendSection } from '../../../components/daily-care/ModuleTrendSection'
 import { Icon } from '../../../components/ui/Icon'
@@ -67,7 +67,14 @@ export function InputPage({ subject, patientId, patientName, availablePatients, 
   const [recordEditVersion, setRecordEditVersion] = useState(0)
   const [voiceDraftVersion, setVoiceDraftVersion] = useState(0)
   // 語音輸入草稿屬於裝置層級的輔助開關（預設關閉），避免在日常手動輸入血壓時阻擋視線。
-  const [showVoiceInput] = useState(() => readShowVoiceInputPreference())
+  const [showVoiceInput, setShowVoiceInput] = useState(() => readShowVoiceInputPreference())
+  useEffect(() => {
+    // 掛載後先同步一次，避免初始 render 與訂閱註冊之間漏掉切換；
+    // 同時監聽同分頁自訂事件與跨分頁 storage 事件，讓保持掛載的面板在設定切換後立即顯示或卸載收音草稿。
+    const syncShowVoiceInput = () => setShowVoiceInput(readShowVoiceInputPreference())
+    syncShowVoiceInput()
+    return subscribeShowVoiceInputPreference(syncShowVoiceInput)
+  }, [])
 
   const {
     systolic,

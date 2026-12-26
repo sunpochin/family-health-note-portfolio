@@ -17,11 +17,12 @@
 - **零音檔留存**：音檔僅於記憶體內驗證大小（≤ 10 MB）與 MIME 白名單，轉錄後立即釋放。
 - **共用 `ai-eval` 安全護欄**：直接複用 `../ai-eval` 的非診斷禁語、Prompt Injection 與三語一致性檢查。
 
-## API 端點
+## API 端點與唯讀 MCP Server
 
 - `GET /health`：健康檢查，並明確回報 `db_write_enabled: false`。
-- `POST /v1/voice-care/parse-transcript`：解析多語文字逐字稿為多領域待確認草稿。
+- `POST /v1/voice-care/parse-transcript`：解析多語文字逐字稿為多領域待確認草稿（預設離線確定性抽取，可選設 `VOICE_EXTRACTOR_MODE=openai_compat` 啟用結構化 LLM 並於超時／異常自動降級回確定性基線）。
 - `POST /v1/voice-care/parse-audio`：接受音檔並交由可插拔 `SpeechToTextProvider` 轉錄後解析（預設 fail-closed 回傳 503，避免未授權外送音檔）。
+- `uv run family-health-note-mcp`：啟動唯讀 FastMCP Server，暴露 `validate_medication_draft`、`audit_clinical_safety`、`parse_care_transcript` 三項工具（零 DB 寫入權限）。
 
 ## 本機開發與驗證
 

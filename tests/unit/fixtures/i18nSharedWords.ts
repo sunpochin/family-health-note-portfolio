@@ -35,4 +35,7 @@ export const I18N_SHARED_ID_EN_WORDS: ReadonlySet<string> = new Set([
   // sunpochin 是 repo 擁有者代號，出現在隱私告知文案中（已見於多個既有測試），不是翻譯殘留。
   'hosting', 'sunpochin',
   // 原生殼 App 鎖（#821）：Face ID 與 iPhone 是 Apple 產品名稱，印尼文介面也照原文寫。
-  'face', 'iphone',])
+  'face', 'iphone',
+  // 國際生理量測單位（血壓 mmHg、心跳 bpm），中印英三語統一使用國際標準單位縮寫。
+  'bpm', 'mmhg',
+])

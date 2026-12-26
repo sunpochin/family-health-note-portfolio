@@ -8,7 +8,7 @@
 
 眼藥水／皮膚外用藥的二至三步實際使用倒數、跨裝置來源對帳及到時個人通知見 [用藥順序與間隔](./medication-sequences.md)（#1335）。
 
-血壓條件用藥的醫囑版本、當日整顆藥暫停、隔日重測、補記／更正與資料庫防線見 [血壓當日暫停契約](./medication-blood-pressure-hold.md)（#1258）。
+血壓條件用藥的醫囑版本、當日整顆藥暫停、隔日重測、補記／更正與資料庫防線見 [血壓當日暫停契約](./medication-blood-pressure-hold.md)（#1258）。兩者交界處已修正（P1-5）：`guard_medication_hold_intake()` 僅依目前生效且 `enabled = true` 的規則、涵蓋當下或紀錄時間的未解除暫停事件與既有 `hold_event_id` 紀錄把關，已停用的暫停規則不再誤擋用藥順序或一般打卡；若確有啟用中規則或未解除暫停，`record_medication_sequence_step()` 仍由資料庫阻擋且不偽造 `hold_event_id`，前端改以可恢復的 `hold_required` 狀態引導照護者回藥卡完成確認，不會永久卡死在 `review`；`guard_medication_hold_intake()` 的判斷時間 `v_now` 在取得病人暫停鎖之後才以 `clock_timestamp()` 取樣，避免等待並行 `save_medication_hold_rule` 期間新生效的規則被排除而遭繞過，並於條件藥卡完成確認或更正後立即通知順序區塊刷新。
 
 ## 產品邊界
 
@@ -173,7 +173,11 @@ PRN 顯示在固定藥之外的獨立區塊，不產生黃色「尚未服用」�
 
 照片網址沿用「新增未驗證自訂藥品」表單的規則，只收 `https://` 開頭的官方網址，或我們自己上傳產生的 bucket path（見下一段），避免修正把 `http://` 或打錯字的值存進共用目錄。
 
-外觀照片改用手機「拍照／從相簿選取」上傳（`src/lib/medication/medicationAppearancePhotos.ts`），不再要求照護者自備圖床貼網址；元件與壓縮流程比照照護大事記照片（見 `docs/features/care-timeline.md`），共用邏輯抽在 `src/lib/imageCompression.ts`／`src/lib/randomId.ts`。Storage 設計與照護大事記的差異只在「有沒有病人邊界」：`medications` 本身跨病人共用，不像照護大事記綁定單一 `patient_id`，因此寫入 RLS 只檢查 `care_access.can_manage_medication`（任一病人皆可，不比對特定 `patient_id`）；真正的「哪個病人能改哪顆藥」授權仍由 `apply_medication_plan_change` RPC 把關。bucket 本身則與照護大事記一致改為 **private**（issue #591 中期修法，`20260913170000_privatize_medication_appearance_photo_storage.sql`）：`appearance_photo_url` 只存 bucket 內的 bare path（`photos/<uuid>.webp`），渲染前呼叫 `signMedicationAppearancePhotoPath()` 換一小時效期的簽名網址，不再有永久有效、不需簽章的公開連結；官方 TFDA 圖片仍是完整 `https://` 網址，兩種格式並存於同一個 `appearance_photo_url` 欄位、由 CHECK 限制。
+外觀照片改用手機「拍照／從相簿選取」上傳（`src/lib/medication/medicationAppearancePhotos.ts`），不再要求照護者自備圖床貼網址；元件與壓縮流程比照照護大事記照片（見 `docs/features/care-timeline.md`），共用邏輯抽在 `src/lib/imageCompression.ts`／`src/lib/randomId.ts`。bucket 本身改為 **private**（issue #591 中期修法，`20260913170000_privatize_medication_appearance_photo_storage.sql`），並於 `20261224030726_isolate_patient_medication_override_photo_storage.sql`（P0-6）依存取邊界拆成兩段嚴格路徑：
+
+- **共用藥品目錄照片（嚴格 2 段 `photos/<file>.(webp|jpg)`）**：`medications` 跨病人共用，寫入仍只允許 `care_access.can_manage_medication`，讀取維持任一 `care_access` 列可讀；兩條 policy 皆以 `array_length(storage.foldername(name), 1) = 1` 與完整 regex 擋掉巢狀子目錄、雙斜線與跳層。`medications.appearance_photo_url` 的 CHECK 與 `isMedicationAppearancePhotoPath()` 仍只允許 `https://` 或 `photos/...`，避免私人照片路徑流入共用目錄。
+- **病人專屬覆蓋照片（嚴格 3 段 `patients/<patient_id>/<file>.(webp|jpg)`）**：`MedicationAppearanceOverridePanel` 透過 `useMedicationAppearanceOverride` 傳入 `patientId` 並以 `key` 隔離；`AppearancePhotoField` 上傳至 `patients/<patient_id>/<random>.(webp|jpg)`（缺漏或非 UUID 直接 fail-closed 拒絕，絕不退回 `photos/`），畫面改顯示「新上傳的照片僅限此病人的照護者可見」三語提示；既有舊覆蓋紀錄裡的 `photos/...` 路徑仍可簽名顯示，並提示重新上傳後才會改存為病人專屬路徑。`storage.objects` 的 SELECT 僅限 `care_access.user_id = auth.uid()` 綁定該 `patient_id` 之使用者；INSERT／DELETE 額外要求 `can_manage_medication = true` 且 `patients.archived_at IS NULL`。`patient_medication_appearance_overrides.appearance_photo_url` 的 CHECK 同步放寬允許 `patients/<同一列 patient_id>/...` 與既有 `photos/...`。
+- **孤兒照片清理（`medication-appearance-photo-retention`，P0-7）**：排程以 `sortBy.name` 遞迴掃描 `photos/` 與 `patients/`（含任何非預期巢狀孤兒）；必須**先完成 Storage 物件列舉，再讀取資料庫引用**（不可 `Promise.all` 併行），並搭配 1 小時寬限期保護剛上傳尚未寫入 DB 的物件（缺失 `created_at` 保守跳過，不退回 1970-01-01）。資料表查詢改用確定性主鍵排序與 keyset cursor（`medications` 依 `id`、`patient_medication_appearance_overrides` 依 `(patient_id, medication_id)` 並先排空同病人剩餘列以避開 PostgREST `.or()` 逸出風險），任一刪除批次失敗（`failedBatches > 0`）一律回傳 HTTP `500` 與 `ok: false`。
 
 ### 加入一顆藥單已經有的藥
 
@@ -383,7 +387,7 @@ Premium 後每日次數大幅提升」，免費次數引用 `freeDailyLimit`、�
 
 **Demo 一鍵 AI 安全防線沙盒（`src/lib/medication/medicationAiDemoScenarios.ts`）**：在 `/demo`（`isDemoMode() === true`）下，`MedicationAiDraftSection` 額外提供三個免上傳照片的合成情境按鈕（「標準雙藥示範」、「安全防呆測試」、「跨病人攔截測試」），供訪客直接重現越界劑量退回空白（拒絕夾值成 9）、虛構病人姓名後置去識別化、以及遲到回應未通過 `draftMatchesPatient` 時的自動丟棄流程；正式登入模式不渲染此區塊。
 
-**前端上傳照片壓縮上限（issue #1513、#1516、#1532）**：`MedicationAiDraftSection` 沿用 `prepareSingleCompressedImage(file, DRAFT_PHOTO_MAX_DIMENSION, DRAFT_PHOTO_MAX_BYTES)`，長邊上限由最初 `1800px` → `1280px`（`#1516`）進一步收斂至 **`1024px`**（`#1532`，`600 KiB` 上限不變）。依 `#1513` 實測，`1024px` 與 `1800px` 在 Gemini Vision 屬同一 `1,746` image prompt token 級距，卻可減少 `53.7%` 上傳檔案體積與行動網路延遲，Edge Function 端仍保留 `MAX_IMAGE_BYTES`（`2 MB`）作為伺服器防繞過上限。
+**前端上傳照片壓縮上限（issue #1513、#1516、#1532）與本機品質預檢**：`MedicationAiDraftSection` 透過 `prepareMedicationDraftPhoto(file, DRAFT_PHOTO_MAX_DIMENSION, DRAFT_PHOTO_MAX_BYTES)`（`src/lib/medication/medicationPhotoQuality.ts`）在單次圖片解碼內先做純瀏覽器本機品質預檢（零網路、零外送、零額外費用）：檢查解析度（短邊 ≥ 320px、長邊 ≥ 480px）、亮度／過曝（須同時極亮且標準差過低才判過曝，避免白底黑字藥袋誤報）與 4 鄰域 Laplacian 銳利度。若照片偏模糊、過暗、過曝或解析度過低，會先在前端攔截並以 `PhotoQualityWarningCard`（三語）提示重拍／重選，**不發出 Edge Function 請求也不扣今日 AI 配額**，同時保留「仍然送出辨識」逃生門並於切換病人時立即清空暫存警示；若環境不支援 Canvas `getImageData` readback，則採 fail-open 只檢查解析度不阻擋流程。長邊上限由最初 `1800px` → `1280px`（`#1516`）進一步收斂至 **`1024px`**（`#1532`，`600 KiB` 上限不變）。依 `#1513` 實測，`1024px` 與 `1800px` 在 Gemini Vision 屬同一 `1,746` image prompt token 級距，卻可減少 `53.7%` 上傳檔案體積與行動網路延遲，Edge Function 端仍保留 `MAX_IMAGE_BYTES`（`2 MB`）作為伺服器防繞過上限。
 
 **辨識進行中取消與額度提醒（issue #1452、#1474）**：`MedicationAiDraftSection` 透過 `buildMedicationPhotoInvokeOptions(..., controller.signal)` 把 `AbortController.signal` 交給 `supabase.functions.invoke()`，照護者按取消、切換病人或元件卸載時都會立即中止瀏覽器端的網路請求。若是在本地壓縮（`preparing`）階段取消，不會送出網路請求也不顯示額度警告；若已進入 `analyzing`（非展示模式），即使前端中止連線，已抵達 Edge Function 的請求仍可能已寫入 `pending` call-log 計入當日配額，但若在剛進入 `analyzing` 等待 `getAccessToken()` 時立刻按取消，`fetch` 會於本機中止而未實際送出 HTTP 封包，因此取消後改以條件式三語文案（「若請求已送出，仍可能計入今日 AI 辨識次數」）提醒，避免重複取消重試意外耗盡額度。此外，在 `invoke()` 返回後優先檢查 `requestSeq` 並防禦性確認 `typeof context?.json === 'function'`，避免 `FunctionsFetchError`（`context` 為 `DOMException`）觸發 `TypeError`。不採用「取消時自動回補伺服器配額」的替代方案，以免破壞既有每日上限防濫用邊界或擴大為資料庫／Edge Function 權限變更。
 

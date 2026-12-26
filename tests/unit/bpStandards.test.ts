@@ -4,8 +4,28 @@
 所在層：tests/unit。
 主要關聯：src/lib/bpStandards.ts、supabase/migrations/20260922230000_create_patient_bp_standards.sql。
 */
-import { describe, test, expect } from 'bun:test'
-import { resolveStandardAt, currentInterval, scheduledIntervals, GENERAL_ADULT_RESOLVER, UNAVAILABLE_BP_STANDARD_RESOLVER, type BpStandardInterval } from '../../src/lib/bpStandards'
+import { describe, test, expect, mock } from 'bun:test'
+
+const rpcCalls: Array<{ fn: string; params: Record<string, unknown> }> = []
+mock.module('../../src/lib/supabase', () => ({
+  supabase: {
+    rpc: async (fn: string, params: Record<string, unknown>) => {
+      rpcCalls.push({ fn, params })
+      return { data: null, error: null }
+    },
+    from: () => { throw new Error('unexpected table access in unit test') },
+  },
+}))
+
+const {
+  resolveStandardAt,
+  currentInterval,
+  scheduledIntervals,
+  setBpStandard,
+  GENERAL_ADULT_RESOLVER,
+  UNAVAILABLE_BP_STANDARD_RESOLVER,
+} = await import('../../src/lib/bpStandards')
+import type { BpStandardInterval } from '../../src/lib/bpStandards'
 import { describeBpStandard } from '../../src/lib/recordReport'
 
 const interval = (
@@ -164,5 +184,46 @@ describe('「讀不到標準」與「查過了、沒設定」是兩件不同的�
       expect(unavailable[locale].length).toBeGreaterThan(0)
     }
     expect(/[一-鿿]/.test(unavailable.en)).toBe(false)
+  })
+})
+
+describe('setBpStandard 伺服器取時契約（P1-4）', () => {
+  test('未指定 effectiveFrom 時省略 p_effective_from，交由資料庫使用伺服器時間', async () => {
+    rpcCalls.length = 0
+    await setBpStandard('patient-1', {
+      templateKey: 'post_op_strict',
+      prescribedNote: '門診調整',
+    })
+    expect(rpcCalls).toHaveLength(1)
+    expect(rpcCalls[0].fn).toBe('set_patient_bp_standard')
+    expect('p_effective_from' in rpcCalls[0].params).toBe(false)
+    expect(rpcCalls[0].params.p_patient_id).toBe('patient-1')
+    expect(rpcCalls[0].params.p_template_key).toBe('post_op_strict')
+    expect(rpcCalls[0].params.p_prescribed_note).toBe('門診調整')
+  })
+
+  test('顯式指定未來 effectiveFrom 時傳入 ISO 字串', async () => {
+    rpcCalls.length = 0
+    const future = new Date('2027-02-01T00:00:00.000Z')
+    await setBpStandard('patient-1', {
+      templateKey: 'custom',
+      bounds: { systolicMin: 100, systolicMax: 130, diastolicMin: 60, diastolicMax: 80 },
+      effectiveFrom: future,
+    })
+    expect(rpcCalls).toHaveLength(1)
+    expect(rpcCalls[0].params.p_effective_from).toBe('2027-02-01T00:00:00.000Z')
+    expect(rpcCalls[0].params.p_custom_systolic_min).toBe(100)
+    expect(rpcCalls[0].params.p_custom_diastolic_max).toBe(80)
+  })
+
+  test('自訂目標不合法時先在前端擋下，不送出 RPC', async () => {
+    rpcCalls.length = 0
+    await expect(
+      setBpStandard('patient-1', {
+        templateKey: 'custom',
+        bounds: { systolicMin: 140, systolicMax: 120, diastolicMin: 60, diastolicMax: 80 },
+      }),
+    ).rejects.toThrow()
+    expect(rpcCalls).toHaveLength(0)
   })
 })

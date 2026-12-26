@@ -4,8 +4,9 @@
   （同分頁靠觸發器 hook 的防重入，跨分頁靠 Web Locks），並把「家人可能沒收到」的結果放到看得到的地方。
 所在層：src/features/vitals/hooks；狀態容器 hook（AGENTS.md Rule A），由 BloodPressureQueueProvider 掛在 App 殼層，
   輸入頁的表單 hook 經 context 讀它的狀態、按「現在同步」、並在掛載期間登記成「這筆」提示的主人（screen）。
-主要關聯：lib/bloodPressurePendingQueue（佇列讀寫與補送）、lib/bloodPressureRecords（冪等 INSERT）、lib/telegramNotification（家屬通知）、
-  hooks/usePendingWriteFlush（什麼時候補送）、useBloodPressureInputForm（畫面、「這筆」提示、線上儲存）、useBpEvaluator（畫面上這位的判讀標準）。
+主要關聯：lib/bloodPressureQueuePolicy（型別、Web Locks 與同帳號世代）、lib/bloodPressurePendingQueue（佇列讀寫與補送）、
+  lib/bloodPressureRecords（冪等 INSERT）、lib/telegramNotification（家屬通知）、hooks/usePendingWriteFlush（什麼時候補送）、
+  useBloodPressureInputForm（畫面、「這筆」提示、線上儲存）、useBpEvaluator（畫面上這位的判讀標準）。
 
 為什麼搬出表單 hook：補送原本住在 useBloodPressureInputForm，而那個 hook 只在每日照護頁的血壓區段掛載。看護離線存了 185/105、
 切到今天頁，連線恢復時沒有任何監聽器在，家人要等有人再打開血壓區段才收到通知（issue #1138）。
@@ -14,6 +15,26 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useBpEvaluator } from './useBpEvaluator'
 import { usePerKeyStoreState } from './usePerKeyStoreState'
 import { createNotifyProblemsStore, createRejectedSavesStore } from '../lib/bloodPressureShellNoticeStores'
+import {
+  EMPTY_REJECTIONS,
+  NO_RECORDS,
+  PENDING_UNREACHABLE_AFTER_MS,
+  createDrainAbortedError,
+  getActiveBpQueueOwnerEpoch,
+  isActiveBpQueueOwnerSession,
+  isDocumentVisible,
+  nextPendingRejections,
+  nextUnreachableWindow,
+  notifyActiveOwnerListeners,
+  readQueueRecords,
+  subscribeActiveOwnerNotifyProblems,
+  syncActiveBpQueueOwner,
+  withFlushLock,
+  type BloodPressureQueue,
+  type BloodPressureQueueScreen,
+  type PendingRejection,
+  type RejectedBloodPressureSave,
+} from '../lib/bloodPressureQueuePolicy'
 import { useI18n } from '../../../lib/i18n'
 import { isDemoMode } from '../../../lib/demoStorage'
 import { trackFirstRecordSaved } from '../../../lib/analytics'
@@ -23,13 +44,10 @@ import {
   enqueuePendingBloodPressureRecord,
   flushAllPendingBloodPressureRecords,
   isPendingBloodPressureStorageKey,
-  readAllPendingBloodPressureRecords,
   readPendingBloodPressureRecords,
-  type PendingBloodPressureFlushResult,
   type PendingBloodPressureRecord,
 } from '../../../lib/bloodPressurePendingQueue'
-import { isPermissionError } from '../../../lib/dataErrors'
-import type { LocalizedText } from '../../../lib/i18n'
+import { getSessionTeardownGeneration, subscribeSessionTeardown } from '../../../lib/sessionPhiCleanup'
 import { usePendingWriteFlush } from '../../../hooks/usePendingWriteFlush'
 import {
   pollDirectDeliveryStatus,
@@ -39,38 +57,16 @@ import {
   type TelegramNotificationResult,
 } from '../../../lib/telegramNotification'
 import type { FamilyDeliveryState } from '../components/BpSaveNotices'
-import type { LimitBlockedReading } from '../components/BpLimitBlockedNotice'
-import { isFamilyAlertLevelReading, queuedRejectionText } from '../pages/InputPage.utils'
+import { isFamilyAlertLevelReading } from '../pages/InputPage.utils'
 
-// 手機自認有網路、補送卻一直暫時性失敗多久之後，改說「有網路但連不到伺服器」（issue #1125）。
-// 太短會把收訊差的電梯口誤判成被擋；兩分鐘大約是退避排程的第三次嘗試（立即、30 秒、再 2 分鐘），
-// 已經不是一兩次偶發的掉線。
-export const PENDING_UNREACHABLE_AFTER_MS = 2 * 60_000
-
-// 一旦連續兩次失敗之間隔了這麼久（例如 App 在背景好幾小時、這段期間沒有任何嘗試），中間的狀況不明，重新計時；
-// 否則醒來後第一次偶發失敗就會被算成「已經連不到好幾小時」。比最長退避（10 分鐘）長，持續被擋時不會被誤重置。
-const PENDING_UNREACHABLE_GAP_RESET_MS = 15 * 60_000
-
-// 跨分頁的補送鎖名稱（Web Locks API）。兩個分頁各自讀到 notified: false 就會對同一筆各送一次通知請求：
-// 伺服器帳本（ADR-007）會去重，家人不會收到兩則，但每個分頁都會短暫顯示「正在同步」、多打一倍請求（issue #1138）。
-const FLUSH_LOCK_NAME = 'family-health-note.pending-blood-pressure.flush'
-
-const NO_RECORDS: PendingBloodPressureRecord[] = []
-/** 瀏覽器分頁在前景嗎；沒有 document（原生殼以外的測試環境）當成在前景。 */
-export function isDocumentVisible(): boolean {
-  return typeof document === 'undefined' || document.visibilityState !== 'hidden'
-}
-
-/**
- * 這個帳號的待送清單：畫面上這位直接讀她自己的桶，其他人才靠列舉。localStorage.key 不可用（舊 WebView、受限的儲存替身）時
- * 列舉會落空，眼前這位的待送清單不能因此消失（與共用佇列 flushAll 的 remaining 同一個理由）。
- */
-function readQueueRecords(enabled: boolean, owner: string, patientId: PatientId | undefined): PendingBloodPressureRecord[] {
-  if (!enabled) return NO_RECORDS
-  // 尚未選定照護對象時略過單一病人桶讀取，僅列舉帳號內其他對象的待送項目（#1459）。
-  const mine = patientId ? readPendingBloodPressureRecords(patientId, owner) : NO_RECORDS
-  const others = readAllPendingBloodPressureRecords(owner).filter(record => record.patient_id !== patientId)
-  return mine.length + others.length === 0 ? NO_RECORDS : [...mine, ...others]
+export {
+  PENDING_UNREACHABLE_AFTER_MS,
+  isDocumentVisible,
+  nextPendingRejections,
+  type BloodPressureQueue,
+  type BloodPressureQueueScreen,
+  type PendingRejection,
+  type RejectedBloodPressureSave,
 }
 
 /**
@@ -136,140 +132,6 @@ export function applyFamilyDeliveryResult(
   else if (result.sharedDelivery === 'not_subscribed' && result.personalUnknown) onState('personal_unknown')
 }
 
-export interface PendingRejection {
-  /** 狀態列要講的原因（三語）。 */
-  text: LocalizedText
-  /**
-   * 再試也不會成功嗎（每日上限、資料格式）。權限類（401／403／42501）不算：登入過期，或 token 換新那一下剛好失敗、
-   * supabase-js 退回 anon key 送出時都長這樣，重新登入或下一輪就可能成功，所以仍照常退避重試、仍算「在等」
-   * （審查發現：一律當成定局時，這種讀數就停在佇列裡等外部事件，staging 原本會自己在 30 秒／2 分鐘後再試）。
-   */
-  settled: boolean
-}
-
-/**
- * 一輪補送後，各待送紀錄「被伺服器拒絕的原因」（issue #1125）。
- * 這一輪被永久拒絕的寫入新原因；已不在佇列的（送到了、被移除）丟掉；這一輪沒嘗試到的保留上一輪的原因，
- * 否則前面一筆先斷線時，後面那筆的原因會一下有一下沒有。這一輪又試過、而且是暫時性失敗的丟掉舊原因：
- * 舊原因已不是現況（例如當時登入過期、現在只是斷線），留著會讓它被當成定局而不再自動重試。
- */
-export function nextPendingRejections(
-  previous: Readonly<Record<string, PendingRejection>>,
-  result: Pick<PendingBloodPressureFlushResult, 'remaining' | 'failures'>,
-): Record<string, PendingRejection> {
-  const stillQueued = new Set(result.remaining.map(record => record.id))
-  const retriedTemporarily = new Set(result.failures.filter(failure => failure.retryable).map(failure => failure.record.id))
-  const next: Record<string, PendingRejection> = {}
-  for (const [id, rejection] of Object.entries(previous)) {
-    if (stillQueued.has(id) && !retriedTemporarily.has(id)) next[id] = rejection
-  }
-  for (const failure of result.failures) {
-    if (failure.retryable || !stillQueued.has(failure.record.id)) continue
-    next[failure.record.id] = { text: queuedRejectionText(failure.error), settled: !isPermissionError(failure.error) }
-  }
-  return next
-}
-
-/**
- * 補送期間掛著的血壓輸入畫面（issue #1138 的訂閱橋）。補送器不知道畫面上有沒有輸入頁、也不知道誰擁有「這筆」的提示，
- * 所以把兩個決定交給畫面：補送這筆的通知前先 claimNotice，畫面若判定這筆的病人就在眼前就領一個序號並回傳
- * 「結果回來時還擁有提示嗎」；沒有畫面、或畫面說不是它的，結果一律改走點名提示（flagNotifyProblem），不會被吞掉。
- */
-export interface BloodPressureQueueScreen {
-  /** 這筆補送的紀錄現在在畫面上嗎？是的話領「這筆」提示的序號並回傳擁有權判斷；不是回 null。 */
-  claimNotice: (recordPatientId: string) => (() => boolean) | null
-  onFamilyAlertSkipped: () => void
-  onFamilyDelivery: (state: FamilyDeliveryState) => void
-  onNotifyFailed: () => void
-  /** 這一輪送到的紀錄（每筆帶自己的 patient_id）；畫面用它重抓今日清單與最新讀值、補第一筆埋點。 */
-  onSynced: (records: readonly PendingBloodPressureRecord[]) => void
-}
-
-/**
- * 看護離開頁面或換了病人之後才被拒絕的線上儲存（issue #1117）。輸入頁已卸載、或畫面上已是別人，這個結果寫不進任何畫面；
- * 以前直接丟掉（一筆可能是危險讀數的紀錄無聲消失，北極星鐵律 4）。現在交給殼層保管：回到那位病人的輸入頁就接手顯示，
- * 沒開輸入頁時殼層橫幅點名提醒。每一筆各自保留、各自清（以紀錄 id 為鍵）：連續兩筆都在離開後被拒絕時，
- * 後到的結果不能把先到的（可能是危險讀數加「請打電話」）蓋掉（PR #1219 Codex 第三輪 P1）。
- */
-export interface RejectedBloodPressureSave {
-  /** 被拒絕那筆的 client UUID；同一筆的結果只會回來一次，拿它當鍵、也拿它清。 */
-  recordId: string
-  patientId: string
-  /** 原始錯誤；畫面顯示時才用 saveErrorMessage 轉成當下語言，不存已翻譯的字串（換語言後也要對）。 */
-  error: unknown
-  /** 被每日上限擋下時保留讀數，讓畫面能用這位的標準顯示等級、危險時請看護打電話；其他拒絕不留數值。 */
-  limitBlockedReading: LimitBlockedReading | null
-  /**
-   * 結果不明（PR #1219 Codex P1）：寫入遇到暫時性失敗（含 15 秒逾時——伺服器可能其實已經寫入）、本機佇列又存不進去。
-   * 這種不能叫看護「重新輸入」：新一筆會拿新的 UUID，資料庫裡可能就多了一筆；文案改成「先看今日紀錄，沒有再輸入」。
-   */
-  uncertain?: boolean
-  /**
-   * 被上限擋下的那筆是不是「要立刻聯絡家人」的等級（在輸入頁、用那位自己的標準判定後記下）。
-   * 那位不在畫面上（已封存、切不到）時橫幅不能畫數值、也不能用別人的標準重判，只能靠這個旗標講「請直接打電話」（Codex 第四輪 P1）。
-   */
-  callFamily?: boolean
-  /** 回來的時間（epoch ms）；橫幅與接手都依先到在前。 */
-  at: number
-}
-
-export interface BloodPressureQueue {
-  /** 這個帳號在這台裝置上所有病人的待送血壓；畫面只能顯示目前病人的數值，別人的只能算筆數（§ 3.5）。 */
-  records: readonly PendingBloodPressureRecord[]
-  syncing: boolean
-  lastAttemptAt: number | null
-  /** 最近一輪以暫時性失敗收場（斷線、5xx）：之後會自動再試，畫面講「網路」或「連不到伺服器」。 */
-  retryFailed: boolean
-  /** 手機自認有網路、暫時性失敗卻持續超過 PENDING_UNREACHABLE_AFTER_MS（issue #1125）。 */
-  unreachable: boolean
-  /** 被伺服器永久拒絕的待送紀錄 → 真正的原因，以紀錄 id 為鍵（issue #1125）。 */
-  rejections: Readonly<Record<string, PendingRejection>>
-  /**
-   * 家人可能沒收到通知、但寫不進「這筆」提示的病人 id（issue #1125／#1138）：那筆的病人不在畫面上、輸入頁沒掛著、
-   * 或那則提示已被較新的一筆接手。下一次儲存時清掉；換病人時刻意不清（看護在 B 看到「A：…」後切到 A 去處理時，提示不能正好消失）。
-   */
-  notifyProblems: readonly string[]
-  /** 手動「現在同步」與自動觸發共用同一個防重入入口。 */
-  retryNow: () => Promise<void>
-  /** 線上儲存遇到暫時性失敗、剛把一筆放進佇列：重讀清單並讓狀態列講「請確認網路」。 */
-  noteQueued: () => void
-  flagNotifyProblem: (patientId: string) => void
-  clearNotifyProblems: () => void
-  /** 輸入頁掛載期間登記自己；卸載時傳 null。同一時間只會有一個輸入頁，後登記的蓋掉先前的。 */
-  setScreen: (screen: BloodPressureQueueScreen | null) => void
-  /** 離開頁面或換病人後才被拒絕的線上儲存（issue #1117），先到的在前；輸入頁接手或看護按「知道了」後逐筆清掉。 */
-  rejectedSaves: readonly RejectedBloodPressureSave[]
-  /** 瀏覽器分頁在前景嗎（visibilitychange 同步）；背景分頁不接手殼層保管的拒絕，前景分頁才看得到。 */
-  documentVisible: boolean
-  reportRejectedSave: (rejection: RejectedBloodPressureSave) => void
-  clearRejectedSave: (recordId: string) => void
-}
-
-/**
- * 跨分頁只讓一個分頁跑這一輪（Web Locks）。拿不到鎖＝另一個分頁正在送，這一輪直接讓給它（whenHeld）；
- * 舊 WebView 沒有 navigator.locks 時退回不鎖，行為與以前相同。
- * locks.request 本身也可能拒絕（文件不是 fully active 時，例如 bfcache 還原途中的 pageshow 觸發，Chrome／WebKit 會丟
- * InvalidStateError／SecurityError）：那不是「別人持有鎖」，一樣退回不鎖直接跑，不能讓這一輪變成沒人處理的 rejected promise
- * （觸發器的退避排程在 await 之後，promise 一掉，這一輪就沒有下一輪，佇列裡的危險讀數要等下一個外部事件；PR #1218 審查）。
- * 鎖只在一輪補送期間持有，而每筆寫入都有 15 秒逾時（#1117），所以另一個分頁卡住最多讓這邊等一輪的長度，不會永遠讓。
- */
-async function withFlushLock<T>(run: () => Promise<T>, whenHeld: () => T): Promise<T> {
-  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined
-  if (!locks) return run()
-  // run() 丟出的例外要照樣往外傳（呼叫端自己 catch）；只有「取鎖這個動作」失敗才退回不鎖。
-  let acquired: { held: boolean } | null = null
-  try {
-    return await locks.request(FLUSH_LOCK_NAME, { ifAvailable: true }, lock => {
-      acquired = { held: lock !== null }
-      return lock ? run() : Promise.resolve(whenHeld())
-    })
-  } catch (error) {
-    if (acquired !== null) throw error
-    console.warn('[blood pressure pending queue lock unavailable]', error)
-    return run()
-  }
-}
-
 export function useBloodPressureQueueCoordinator({ patientId, userEmail }: {
   /** 畫面上這位；補送時優先送她、她的紀錄可以用目前載入的判讀標準評等級。尚未選定病人時為 undefined（#1459）。 */
   patientId: PatientId | undefined
@@ -286,6 +148,20 @@ export function useBloodPressureQueueCoordinator({ patientId, userEmail }: {
   const owner = userEmail?.trim().toLowerCase() ?? ''
   // demo 模式或尚未取得登入者 email 時完全不需要離線佇列。
   const enabled = Boolean(owner) && !isDemoMode()
+  syncActiveBpQueueOwner(enabled, owner)
+  const ownerRef = useRef(owner)
+  ownerRef.current = owner
+  const drainGenerationRef = useRef(0)
+  const drainOwnerRef = useRef(owner)
+  const requestControllerRef = useRef<AbortController | null>(null)
+  if (drainOwnerRef.current !== owner) {
+    // A→B→A 也必須讓 A 的舊請求失效，否則字串相同會讓舊輪次誤以為仍可繼續。
+    drainOwnerRef.current = owner
+    drainGenerationRef.current += 1
+    requestControllerRef.current?.abort()
+    requestControllerRef.current = null
+  }
+  const statusOwnerRef = useRef(owner)
 
   // 第一次 render 就從本機讀，不等 effect：觸發器掛載時會立刻探測一次並排 30 秒退避，若 records 先是空的、effect 才補讀，
   // hasPending 會在探測之後才從 false 變 true、再觸發一次立即探測，把剛排好的 30 秒計時器清掉並推進到 2 分鐘，
@@ -309,6 +185,12 @@ export function useBloodPressureQueueCoordinator({ patientId, userEmail }: {
   const { values: rejectedSaves, add: reportRejectedSave, remove: clearRejectedSave } = usePerKeyStoreState(
     rejectedStore, enabled, { sortOnStorageEvent: true },
   )
+  const flagNotifyProblemRef = useRef(flagNotifyProblem)
+  flagNotifyProblemRef.current = flagNotifyProblem
+  useEffect(() => {
+    if (!enabled) return
+    return subscribeActiveOwnerNotifyProblems(owner, targetPatientId => flagNotifyProblemRef.current(targetPatientId))
+  }, [enabled, owner])
   // 分頁在不在前景（visibilitychange）：背景分頁不接手殼層保管的拒絕，否則會把別的分頁也看得到的那筆收進自己的 state。
   const [documentVisible, setDocumentVisible] = useState(() => isDocumentVisible())
   useEffect(() => {
@@ -319,6 +201,29 @@ export function useBloodPressureQueueCoordinator({ patientId, userEmail }: {
   }, [])
   const screenRef = useRef<BloodPressureQueueScreen | null>(null)
 
+  useEffect(() => {
+    const unsubscribeTeardown = subscribeSessionTeardown(() => {
+      // signOut() 在非同步卸載完成前就先清 storage；立刻遞增世代並中止請求，避免背景寫入把紀錄寫回本機或送出通知。
+      drainGenerationRef.current += 1
+      requestControllerRef.current?.abort()
+      requestControllerRef.current = null
+      recordsRef.current = NO_RECORDS
+      setRecords(NO_RECORDS)
+      setRetryFailed(false)
+      setUnreachable(false)
+      onlineFailureRef.current = null
+      rejectionsRef.current = {}
+      setRejections({})
+    })
+    return () => {
+      // 登出會卸載 App 殼層 provider；owner 字串不變時也要讓等待中的舊輪次停止。
+      unsubscribeTeardown()
+      drainGenerationRef.current += 1
+      requestControllerRef.current?.abort()
+      requestControllerRef.current = null
+    }
+  }, [owner])
+
   // patientId 放進依賴：換病人要立刻讀新病人的桶，不等觸發器的重探測（demo 與測試替身不會重探測）。
   const refresh = useCallback(() => {
     setRecords(readQueueRecords(enabled, owner, patientId))
@@ -327,6 +232,16 @@ export function useBloodPressureQueueCoordinator({ patientId, userEmail }: {
   useEffect(() => {
     refresh()
   }, [refresh])
+
+  useEffect(() => {
+    // 切換帳號時不沿用上一個帳號的同步錯誤與拒絕提示；切病人時刻意保留，以免抹掉另一筆的拒絕原因。
+    setRetryFailed(false)
+    setUnreachable(false)
+    onlineFailureRef.current = null
+    rejectionsRef.current = {}
+    setRejections({})
+    statusOwnerRef.current = owner
+  }, [owner])
 
   // 另一個分頁／視窗送完（或新存了一筆）會改 localStorage；storage 事件只在**其他**分頁觸發，正好用來同步這邊的清單，
   // 不然這個分頁要等自己的下一輪（最長 10 分鐘退避）才會發現「N 筆等待同步」早就送完了。
@@ -357,7 +272,12 @@ export function useBloodPressureQueueCoordinator({ patientId, userEmail }: {
   // （拿畫面上這位的標準評別人等於用 B 的目標判讀 A，§ 3.5）。
   // 「這筆」的提示由掛著的輸入頁決定要不要接手（claimNotice）；沒有輸入頁、不是它的、或提示已被較新的一筆接手時，
   // 「家人可能沒收到」改成點名病人、不帶數值的提示，不能因為畫面不在就不講。
-  const notifyQueuedRecord = useCallback((record: PendingBloodPressureRecord) => {
+  const notifyQueuedRecord = useCallback((
+    record: PendingBloodPressureRecord,
+    isCurrentDrain: () => boolean = () => ownerRef.current === owner,
+    isSameAccountSession: () => boolean = () => ownerRef.current === owner,
+  ) => {
+    if (!isCurrentDrain()) return
     const request = { recordId: record.id, patientId: record.patient_id }
     // 用量測當下（measured_at）生效的標準判讀：補送可能晚了好幾小時，期間病人標準可能已換。
     // 標準讀不到時退回入佇列時記下的判讀，不拿一般成人門檻冒充（與畫面上 queuedFamilyAlert 同一套順序）。
@@ -367,29 +287,53 @@ export function useBloodPressureQueueCoordinator({ patientId, userEmail }: {
     const alertLevelReading = queuedRecordAlertLevel(record, onScreenPatient ? evaluatorRef.current : null) !== false
     // 送出前就問畫面要不要接手：序號要在送出當下領，較慢的舊結果回來時才分得出「已被較新的一筆接手」。
     const ownsNotice = screenRef.current?.claimNotice(record.patient_id) ?? null
+    const persistRemountNotice = () => {
+      // 同帳號因 refreshIdentity() 暫時卸載時，先寫回 notifyStore 讓重掛載讀取，並同步通知已重新掛載的同帳號實例。
+      notifyStore.write(record.patient_id, record.patient_id)
+      notifyActiveOwnerListeners(owner, record.patient_id)
+    }
     const toScreen = (apply: (screen: BloodPressureQueueScreen) => void, nameOtherwise: boolean) => {
+      if (!isSameAccountSession()) return
+      if (!isCurrentDrain()) {
+        if (nameOtherwise) persistRemountNotice()
+        return
+      }
       const screen = screenRef.current
       if (screen && ownsNotice !== null && ownsNotice()) apply(screen)
       else if (nameOtherwise) flagNotifyProblem(record.patient_id)
     }
     // 不 await，避免 Telegram 延遲拖慢佇列處理下一筆。
     void sendTelegramNotification(request).then(result => {
+      if (!isSameAccountSession()) return
       // 警示級讀數、而且沒有任何家屬通知送出：寫進「這筆」的提示，寫不進就點名（以前這裡直接不講，危險讀數就沒人知道）。
       if (result.familyAlertSkipped && alertLevelReading) toScreen(screen => screen.onFamilyAlertSkipped(), true)
-      // isCurrent 恆為 true：結果一定要落地，只是落在「這筆」的提示或點名提示，由 onState 分流。
-      applyFamilyDeliveryResult(result, request, () => true, state => toScreen(screen => screen.onFamilyDelivery(state), familyMayNotKnow(state)))
+      // 綁定 isSameAccountSession：登出／刪帳或換帳號後丟棄，但同帳號重掛載仍保留送達失敗的點名提示。
+      applyFamilyDeliveryResult(result, request, isSameAccountSession, state => toScreen(screen => screen.onFamilyDelivery(state), familyMayNotKnow(state)))
     }).catch(err => {
+      if (!isSameAccountSession()) return
       console.error('[telegram notification function error]', err)
       // notifyFailed 會蓋過其他所有通知提示，掛到較新的一筆上會把那一筆真正的送達結果藏起來；寫不進就點名。
       toScreen(screen => screen.onNotifyFailed(), true)
     })
-  }, [flagNotifyProblem])
+  }, [flagNotifyProblem, notifyStore, owner])
 
   // 實際同步一輪；回傳「佇列是否已清空」給觸發器 hook 決定要不要排程退避重試。
   // 連線恢復、分頁回前景、原生殼回前景等「何時該呼叫這個函式」的判斷完全交給觸發器 hook，這裡只負責「怎麼同步」。
   const performPendingSync = useCallback(async (): Promise<boolean> => {
+    const generation = drainGenerationRef.current
+    const teardownGeneration = getSessionTeardownGeneration()
+    const sessionEpoch = getActiveBpQueueOwnerEpoch()
+    const isCurrentDrain = () => (
+      ownerRef.current === owner
+      && drainGenerationRef.current === generation
+      && getSessionTeardownGeneration() === teardownGeneration
+    )
+    const isSameAccountSession = () => (
+      getSessionTeardownGeneration() === teardownGeneration
+      && isActiveBpQueueOwnerSession(owner, sessionEpoch)
+    )
+    if (!enabled || !isCurrentDrain()) return true
     refresh()
-    if (!enabled) return true
     // navigator.onLine 是 UX 提示，不是安全邊界；真正的寫入仍由 Supabase 回應確認。
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       // 手機自己知道沒網路：這是單純離線，不是「有網路卻連不到伺服器」，計時歸零。
@@ -400,6 +344,8 @@ export function useBloodPressureQueueCoordinator({ patientId, userEmail }: {
     // 另一個分頁正在送：這一輪讓給它、回「還沒清空」讓觸發器照常排下一輪；它送完會觸發 storage 事件讓這邊重讀清單。
     // 不能回 true：那會清掉退避，萬一它那一輪中途失敗，這邊就要等下一個外部事件才會再試。
     return withFlushLock(async () => {
+      // 等鎖期間可能登出、卸載 provider 或換帳號；舊輪次不得再拿新 session 補送。
+      if (!isCurrentDrain()) return true
       // 這一輪開始時先收起「連線」那一句，同步中只顯示「正在同步」；結果回來再依這一輪決定要不要講。
       // 被拒絕的原因不收：那是那一筆的狀態，不是這一輪的。
       setRetryFailed(false)
@@ -408,33 +354,44 @@ export function useBloodPressureQueueCoordinator({ patientId, userEmail }: {
         const result = await flushAllPendingBloodPressureRecords({
           recordedBy: owner,
           firstPatientId: patientIdRef.current,
+          shouldContinue: isCurrentDrain,
           save: async record => {
-            // record 帶著自己的 patient_id；寫入與通知一律用它，不用畫面上的病人。
-            // 帳號的第一筆紀錄在補送時才真正寫入：埋點不能依賴輸入頁掛著（PR #1218 Codex P2）。
-            // 入佇列時輸入頁已判斷過「歷史為空」才會記 first_record；舊版 build 排進的紀錄沒有這個欄位（undefined），
-            // 就在寫入成功後問一次資料庫有沒有別的紀錄（第二輪 Codex P2）。不 await：埋點不能拖慢或擋住後面的補送與通知，
-            // 問不到（斷線、權限）只放棄埋點。analytics 的一次性 marker 讓輸入頁那邊再埋一次也不會重複。
-            const outcome = await insertBloodPressureRecord(record)
-            if (record.first_record === true) trackFirstRecordSaved({ locale, record_type: 'blood_pressure' })
-            else if (record.first_record === undefined) {
-              // 排除這位病人整個佇列（含自己）：兩筆舊紀錄都已在伺服器、只是回應遺失時，各自只排除自己會互相看到對方。
-              const queuedIds = readPendingBloodPressureRecords(record.patient_id, owner).map(queued => queued.id)
-              void hasOtherBloodPressureRecord(record.patient_id, queuedIds.includes(record.id) ? queuedIds : [...queuedIds, record.id])
-                .then(exists => { if (!exists) trackFirstRecordSaved({ locale, record_type: 'blood_pressure' }) })
-                .catch(error => console.warn('[blood pressure first record check failed]', error))
+            if (!isCurrentDrain()) throw createDrainAbortedError()
+            const controller = new AbortController()
+            requestControllerRef.current = controller
+            try {
+              // record 帶著自己的 patient_id；寫入與通知一律用它，不用畫面上的病人。
+              // 帳號的第一筆紀錄在補送時才真正寫入：埋點不能依賴輸入頁掛著（PR #1218 Codex P2）。
+              // 入佇列時輸入頁已判斷過「歷史為空」才會記 first_record；舊版 build 排進的紀錄沒有這個欄位（undefined），
+              // 就在寫入成功後問一次資料庫有沒有別的紀錄（第二輪 Codex P2）。不 await：埋點不能拖慢或擋住後面的補送與通知，
+              // 問不到（斷線、權限）只放棄埋點。analytics 的一次性 marker 讓輸入頁那邊再埋一次也不會重複。
+              const outcome = await insertBloodPressureRecord(record, { signal: controller.signal })
+              // 寫入回應回來時可能已完成登出或切換帳號；不得再寫回 { notified: true }、發送推播或埋點。
+              if (!isCurrentDrain()) return outcome
+              if (record.first_record === true) trackFirstRecordSaved({ locale, record_type: 'blood_pressure' })
+              else if (record.first_record === undefined) {
+                // 排除這位病人整個佇列（含自己）：兩筆舊紀錄都已在伺服器、只是回應遺失時，各自只排除自己會互相看到對方。
+                const queuedIds = readPendingBloodPressureRecords(record.patient_id, owner).map(queued => queued.id)
+                void hasOtherBloodPressureRecord(record.patient_id, queuedIds.includes(record.id) ? queuedIds : [...queuedIds, record.id])
+                  .then(exists => { if (isCurrentDrain() && !exists) trackFirstRecordSaved({ locale, record_type: 'blood_pressure' }) })
+                  .catch(error => { if (isCurrentDrain()) console.warn('[blood pressure first record check failed]', error) })
+              }
+              // 離線補送成功時也要通知家人；用 record.notified 而非 outcome 判斷是否要送，
+              // 因為 'already-existed' 可能來自「這筆本來就是這次才真正寫入，只是先前伺服器
+              // 回應遺失」──那種情況一樣從未通知過，只看 outcome 會讓這類紀錄永遠沒通知。
+              if (!record.notified) {
+                // 標記已嘗試通知要先落地：就算等一下 flush 把這筆從佇列移除時 localStorage
+                // 寫入失敗而殘留，下一次重試也能靠這個欄位避免對家人重複發送同一筆通知。
+                enqueuePendingBloodPressureRecord({ ...record, notified: true })
+                notifyQueuedRecord(record, isCurrentDrain, isSameAccountSession)
+              }
+              return outcome
+            } finally {
+              if (requestControllerRef.current === controller) requestControllerRef.current = null
             }
-            // 離線補送成功時也要通知家人；用 record.notified 而非 outcome 判斷是否要送，
-            // 因為 'already-existed' 可能來自「這筆本來就是這次才真正寫入，只是先前伺服器
-            // 回應遺失」──那種情況一樣從未通知過，只看 outcome 會讓這類紀錄永遠沒通知。
-            if (!record.notified) {
-              // 標記已嘗試通知要先落地：就算等一下 flush 把這筆從佇列移除時 localStorage
-              // 寫入失敗而殘留，下一次重試也能靠這個欄位避免對家人重複發送同一筆通知。
-              enqueuePendingBloodPressureRecord({ ...record, notified: true })
-              notifyQueuedRecord(record)
-            }
-            return outcome
           },
         })
+        if (!isCurrentDrain()) return true
         refresh()
         const retryFailedNow = result.failures.some(failure => failure.retryable)
         setRetryFailed(retryFailedNow)
@@ -446,11 +403,9 @@ export function useBloodPressureQueueCoordinator({ patientId, userEmail }: {
           onlineFailureRef.current = null
           setUnreachable(false)
         } else {
-          const now = Date.now()
-          const previous = onlineFailureRef.current
-          const since = previous && now - previous.last <= PENDING_UNREACHABLE_GAP_RESET_MS ? previous.since : now
-          onlineFailureRef.current = { since, last: now }
-          setUnreachable(now - since >= PENDING_UNREACHABLE_AFTER_MS)
+          const nextUnreachable = nextUnreachableWindow(onlineFailureRef.current, Date.now())
+          onlineFailureRef.current = nextUnreachable.window
+          setUnreachable(nextUnreachable.unreachable)
         }
         // 畫面（若掛著）用「現在」畫面上的病人決定要不要重抓今日清單；這裡不替它判斷。
         if (result.synced.length > 0) screenRef.current?.onSynced(result.synced)
@@ -458,6 +413,7 @@ export function useBloodPressureQueueCoordinator({ patientId, userEmail }: {
         // 它們仍會在下一次連線恢復、回前景、換病人或按「現在同步」時再試一次。權限類拒絕照常退避重試。
         return result.remaining.every(record => nextRejections[record.id]?.settled === true)
       } catch (error) {
+        if (!isCurrentDrain()) return true
         // queue adapter 會保留原始資料；這裡只留下可診斷的 console 訊息與同步提示。
         console.error('[blood pressure pending sync error]', error)
         setRetryFailed(true)
@@ -466,17 +422,23 @@ export function useBloodPressureQueueCoordinator({ patientId, userEmail }: {
     }, () => false)
   }, [enabled, locale, notifyQueuedRecord, owner, refresh])
 
+  const ownerMatches = statusOwnerRef.current === owner
+  const visibleRecords = ownerMatches ? records : NO_RECORDS
+  const visibleRetryFailed = ownerMatches ? retryFailed : false
+  const visibleUnreachable = ownerMatches ? unreachable : false
+  const visibleRejections = ownerMatches ? rejections : EMPTY_REJECTIONS
+
   // 被伺服器拒絕、再試也不會成功的紀錄（settled）仍留在佇列、仍算在畫面筆數裡，但不算「還在等自動重試」：
   // 否則一筆卡住的紀錄（任何一位病人的）會讓整個帳號永遠卡在 10 分鐘退避，
   // 另一位病人新的離線危險讀數也等不到「第一次進佇列就立刻試一次」的探測（issue #1125 審查）。
-  const retryablePending = records.some(record => !rejections[record.id]?.settled)
+  const retryablePending = visibleRecords.some(record => !visibleRejections[record.id]?.settled)
 
   const { syncing, lastAttemptAt, retryNow } = usePendingWriteFlush({
     enabled,
     hasPending: retryablePending,
     sync: performPendingSync,
-    // 切換病人時要立刻替新病人重探測一次（她的紀錄要優先送），不能等下一個外部事件；退避階段也從頭開始。
-    resetKey: patientId ?? '',
+    // 切換病人或帳號時都要立刻重探測並從頭退避，避免沿用前一位帳號的節奏。
+    resetKey: `${owner}:${patientId ?? ''}`,
   })
 
   const noteQueued = useCallback(() => {
@@ -487,12 +449,12 @@ export function useBloodPressureQueueCoordinator({ patientId, userEmail }: {
   }, [refresh])
 
   return useMemo<BloodPressureQueue>(() => ({
-    records,
+    records: visibleRecords,
     syncing,
     lastAttemptAt,
-    retryFailed,
-    unreachable,
-    rejections,
+    retryFailed: visibleRetryFailed,
+    unreachable: visibleUnreachable,
+    rejections: visibleRejections,
     notifyProblems,
     retryNow,
     noteQueued,
@@ -503,5 +465,5 @@ export function useBloodPressureQueueCoordinator({ patientId, userEmail }: {
     documentVisible,
     reportRejectedSave,
     clearRejectedSave,
-  }), [records, syncing, lastAttemptAt, retryFailed, unreachable, rejections, notifyProblems, retryNow, noteQueued, flagNotifyProblem, clearNotifyProblems, setScreen, rejectedSaves, documentVisible, reportRejectedSave, clearRejectedSave])
+  }), [visibleRecords, syncing, lastAttemptAt, visibleRetryFailed, visibleUnreachable, visibleRejections, notifyProblems, retryNow, noteQueued, flagNotifyProblem, clearNotifyProblems, setScreen, rejectedSaves, documentVisible, reportRejectedSave, clearRejectedSave])
 }

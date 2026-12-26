@@ -41,8 +41,8 @@ mock.module('../../src/lib/preferences/dailyCareSectionPreference', () => ({
 
 const originalWindow = globalThis.window
 beforeEach(() => {
-  // useKeyboardViewport 的 effect 會讀 window.visualViewport。
-  globalThis.window = { visualViewport: undefined } as unknown as Window & typeof globalThis
+  // useKeyboardViewport 會讀 window.visualViewport；stoolBlood 分支會經 isDemoMode 讀 window.location.pathname。
+  globalThis.window = { visualViewport: undefined, location: { pathname: '/' } } as unknown as Window & typeof globalThis
 })
 afterAll(() => {
   if (originalWindow) globalThis.window = originalWindow
@@ -58,12 +58,14 @@ const moduleById = (id: DailyCareModuleId) => DAILY_CARE_MODULES.find(module => 
 // 人類病人最常見的三個區塊；營養不在其中，用來模擬「請求指向目前看不到的模組」。
 const visibleModules = [moduleById('bloodPressure'), moduleById('temperature'), moduleById('medication')]
 
+let patientId = 'patient-a'
+let currentVisibleModules = visibleModules
 let initialSection: DailyCareModuleId | undefined
 let consumed: number
 
 const mount = () => renderHook(() => DailyCarePage({
-  subject: 'patient-a',
-  patientId: 'patient-a',
+  subject: patientId,
+  patientId,
   patientName: undefined,
   availablePatients: [],
   userEmail: 'owner@example.com',
@@ -73,7 +75,7 @@ const mount = () => renderHook(() => DailyCarePage({
   ownPatientId: 'patient-a',
   medicationSlotsExpanded: false,
   medicationNameEnglishFirst: false,
-  visibleModules,
+  visibleModules: currentVisibleModules,
   initialSection,
   // 跟 App.tsx 一樣：每次 render 都是新的 inline callback。
   onInitialSectionConsumed: () => { consumed += 1 },
@@ -86,6 +88,8 @@ type SectionTabsProps = { activeModule: DailyCareModuleId, onSelect: (id: DailyC
 const tabs = (tree: unknown) => findAll(tree, element => element.type === DailyCareSectionTabs)[0].props as unknown as SectionTabsProps
 
 beforeEach(() => {
+  patientId = 'patient-a'
+  currentVisibleModules = visibleModules
   initialSection = undefined
   consumed = 0
 })
@@ -155,6 +159,33 @@ describe('DailyCarePage section requests', () => {
     view.rerender()
     expect(tabs(view.rerender()).activeModule).toBe('medication')
     expect(consumed).toBe(2)
+    view.unmount()
+  })
+
+  test('keys every patient-scoped daily-care panel by patientId so switching patients remounts all 16 modules', () => {
+    currentVisibleModules = DAILY_CARE_MODULES
+    const view = mount()
+    const collectPanelKeys = (tree: unknown) => {
+      const panels = findAll(tree, element => element.props.role === 'tabpanel')
+      return panels.map(panel => {
+        const children = Array.isArray(panel.props.children) ? panel.props.children : [panel.props.children]
+        // 實驗性模組的第一個子節點是靜態 ExperimentalModuleNotice，最後一個才是真正掛 key 的病人級面板元件。
+        const pageElement = children.filter(Boolean).at(-1) as { key?: string | null }
+        return [panel.props.id, pageElement?.key] as const
+      })
+    }
+
+    const firstKeys = collectPanelKeys(view.current)
+    expect(firstKeys).toHaveLength(DAILY_CARE_MODULES.length)
+    for (const [panelId, key] of firstKeys) {
+      expect(key, panelId as string).toBe('patient-a')
+    }
+
+    patientId = 'patient-b'
+    const secondKeys = collectPanelKeys(view.rerender())
+    for (const [panelId, key] of secondKeys) {
+      expect(key, panelId as string).toBe('patient-b')
+    }
     view.unmount()
   })
 })

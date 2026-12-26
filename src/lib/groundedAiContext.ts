@@ -8,7 +8,7 @@ import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
 import { evaluateReading, type BpRecord } from '../types/database'
 import type { LocalizedText } from './i18n'
-import { sessionFromMeasuredAt, SESSION_LABELS } from './dashboardStats'
+import { countHighBpAlerts, countLowBpAlerts, sessionFromMeasuredAt, SESSION_LABELS } from './dashboardStats'
 import { TRAJECTORY_DIRECTION_LABELS, type TrajectoryEvent } from './medicalTrajectory'
 import type { PreVisitSourceStatuses } from './preVisitSources'
 import { PRE_VISIT_FORBIDDEN_PHRASES, type PreVisitBriefItem, type PreVisitBriefRuleId } from './preVisitBrief'
@@ -170,8 +170,9 @@ export function buildGroundedAiContext(
   const model = buildRecordReportModel(records, context.standardResolver)
   const generatedAt = (context.generatedAt ?? dayjs()).tz(REPORT_TIMEZONE)
   const window = reportWindow(context.selectedDays, generatedAt)
-  const highBpCount = model.summary.alertCounts.warning + model.summary.alertCounts.danger
-  const lowBpCount = model.summary.alertCounts['warning-low'] + model.summary.alertCounts['danger-low']
+  // 共用 dashboardStats 的單一方向彙總 helper，確保個別化標準的 off-target／below-target 同步計入 AI Context 統計。
+  const highBpCount = countHighBpAlerts(model.summary.alertCounts)
+  const lowBpCount = countLowBpAlerts(model.summary.alertCounts)
 
   const summaryFact: GroundedFact = {
     factId: 'BP-SUMMARY',

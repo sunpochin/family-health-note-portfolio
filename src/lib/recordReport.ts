@@ -10,7 +10,7 @@ import timezone from 'dayjs/plugin/timezone'
 import { evaluateReading, targetSystolicBand, type BpRecord } from '../types/database'
 import type { BpStandardResolver, ResolvedBpStandard } from './bpStandards'
 import type { LocalizedText } from './i18n'
-import { sessionFromMeasuredAt, SESSION_LABELS, summarizeBpRecords, type DashboardSummary } from './dashboardStats'
+import { countHighBpAlerts, countLowBpAlerts, sessionFromMeasuredAt, SESSION_LABELS, summarizeBpRecords, type DashboardSummary } from './dashboardStats'
 import { careDateKey, careDayWindow } from './careDay'
 import { TRAJECTORY_DIRECTION_LABELS, type TrajectoryEvent } from './medicalTrajectory'
 import type { PreVisitSourceStatuses } from './preVisitSources'
@@ -347,8 +347,9 @@ export function buildGptReportText(records: BpRecord[], context: ReportExportCon
   const actualMeasurements = model.startAt && model.endAt
     ? `${dayjs(model.startAt).tz(REPORT_TIMEZONE).format('YYYY-MM-DD HH:mm:ss')} to ${dayjs(model.endAt).tz(REPORT_TIMEZONE).format('YYYY-MM-DD HH:mm:ss')}`
     : 'No data / 無資料'
-  const highCount = model.summary.alertCounts.warning + model.summary.alertCounts.danger
-  const lowCount = model.summary.alertCounts['warning-low'] + model.summary.alertCounts['danger-low']
+  // 共用 dashboardStats 的單一方向彙總 helper，確保個別化標準的 off-target／below-target 不會從 GPT 摘要遺漏。
+  const highCount = countHighBpAlerts(model.summary.alertCounts)
+  const lowCount = countLowBpAlerts(model.summary.alertCounts)
   const rows = model.chronological.map(record => {
     const session = SESSION_LABELS[sessionFromMeasuredAt(record.measured_at)]
     return [

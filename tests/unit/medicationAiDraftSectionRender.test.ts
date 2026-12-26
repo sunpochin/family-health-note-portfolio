@@ -644,3 +644,92 @@ describe('Demo 模式一鍵 AI 安全防線沙盒', () => {
     view.unmount()
   })
 })
+
+describe('本機照片品質預檢（防糊／防暗廢扣額度）', () => {
+  function mockCanvasWithPixels(pixelAt: (index: number) => [number, number, number]) {
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: {
+        createElement: () => {
+          const canvas = {
+            width: 0,
+            height: 0,
+            getContext: () => ({
+              drawImage() {},
+              getImageData: (_sx: number, _sy: number, sw: number, sh: number) => {
+                const data = new Uint8ClampedArray(sw * sh * 4)
+                for (let i = 0; i < sw * sh; i++) {
+                  const [r, g, b] = pixelAt(i)
+                  const offset = i * 4
+                  data[offset] = r
+                  data[offset + 1] = g
+                  data[offset + 2] = b
+                  data[offset + 3] = 255
+                }
+                return { data }
+              },
+            }),
+            toBlob: (callback: (blob: Blob | null) => void, type: string) =>
+              callback(new Blob([new Uint8Array(Math.max(1, canvas.width * canvas.height))], { type })),
+          }
+          return canvas
+        },
+      },
+    })
+  }
+
+  test('拍到過暗且模糊照片時，不呼叫 Edge Function 且顯示三語警示卡與逃生門', async () => {
+    mockCanvasWithPixels(() => [18, 18, 18])
+    const view = renderHook(() => MedicationAiDraftSection({ patientId: 'patient-1', onApplyDraft: () => {} }), { defaultContext: LOCALE_CONTEXT_VALUE })
+    view.act(() => fire(fileInput(view.current), 'onChange', { target: { files: [fakeFile], value: '' } }))
+    await flush()
+
+    expect(invokeCalls).toEqual([])
+    const content = textContent(view.current)
+    expect(content).toContain('照片可能不夠清楚，建議重拍以節省 AI 次數')
+    expect(content).toContain('尚未送出辨識，也尚未扣除今日 AI 辨識次數')
+    expect(content).toContain('光線偏暗，建議開燈或移至明亮處再拍')
+    expect(content).toContain('畫面偏模糊或失焦')
+    expect(findButton(view.current, '重新拍照')).toBeDefined()
+    expect(findButton(view.current, '重選照片')).toBeDefined()
+    expect(findButton(view.current, '仍然送出辨識')).toBeDefined()
+    view.unmount()
+  })
+
+  test('點擊「仍然送出辨識」後才呼叫 medication-ai-draft 並正常渲染草稿', async () => {
+    mockCanvasWithPixels(() => [18, 18, 18])
+    invokeImpl = async id => ({
+      data: {
+        patientId: id,
+        items: [{ brandName: 'ProceedDrug', genericName: null, strengthLabel: null, dosageForm: null, doseAmount: null, timesPerDay: null, timingHint: null, confidence: 'high' }],
+      },
+      error: null,
+    })
+    const view = renderHook(() => MedicationAiDraftSection({ patientId: 'patient-1', onApplyDraft: () => {} }), { defaultContext: LOCALE_CONTEXT_VALUE })
+    view.act(() => fire(fileInput(view.current), 'onChange', { target: { files: [fakeFile], value: '' } }))
+    await flush()
+    expect(invokeCalls).toEqual([])
+
+    view.act(() => fire(findButton(view.current, '仍然送出辨識'), 'onClick'))
+    await flush()
+    expect(invokeCalls).toEqual(['medication-ai-draft'])
+    expect(textContent(view.current)).toContain('ProceedDrug')
+    expect(textContent(view.current)).not.toContain('照片可能不夠清楚')
+    view.unmount()
+  })
+
+  test('警示卡顯示中切換病人，會立刻清空警示與暫存照片，不殘留給另一位病人', async () => {
+    mockCanvasWithPixels(() => [18, 18, 18])
+    let patientId = 'patient-1'
+    const view = renderHook(() => MedicationAiDraftSection({ patientId, onApplyDraft: () => {} }), { defaultContext: LOCALE_CONTEXT_VALUE })
+    view.act(() => fire(fileInput(view.current), 'onChange', { target: { files: [fakeFile], value: '' } }))
+    await flush()
+    expect(textContent(view.current)).toContain('照片可能不夠清楚')
+
+    patientId = 'patient-2'
+    view.rerender()
+    expect(textContent(view.current)).not.toContain('照片可能不夠清楚')
+    expect(invokeCalls).toEqual([])
+    view.unmount()
+  })
+})

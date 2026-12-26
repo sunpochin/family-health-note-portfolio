@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import base64
+import ipaddress
 import json
 import math
 import os
@@ -15,6 +17,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -26,7 +29,11 @@ from family_health_note_ai_eval.contracts import (
     parse_gemini_draft_response,
 )
 from family_health_note_ai_eval.guardrails import check_pii_leakage
-from family_health_note_ai_eval.medication_prompt import build_gemini_multimodal_request_body
+from family_health_note_ai_eval.medication_prompt import (
+    MEDICATION_DRAFT_RESPONSE_SCHEMA,
+    build_gemini_multimodal_request_body,
+    build_medication_draft_prompt,
+)
 
 ReplayProfile = Literal["baseline_unconstrained", "candidate_schema_guarded"]
 ErrorSeverity = Literal["FATAL", "MAJOR", "MINOR"]
@@ -34,9 +41,10 @@ Modality = Literal["text", "image"]
 
 DEFAULT_BENCHMARK_MODEL = "gemini-3.5-flash-lite"
 _GEMINI_API_HOST = "generativelanguage.googleapis.com"
-_SAFE_MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+_SAFE_MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,95}$")
 _BLOCK_REASON_RE = re.compile(r"^[A-Z_]{1,40}$")
 _WHITESPACE_RE = re.compile(r"\s+")
+_LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
 
 # 給藥部位與給藥途徑比對規則：先匹配雙側／具體部位與特定途徑並以空白遮罩消耗字詞，
 # 避免「左右眼」重複命中「左眼／右眼」，也避免「舌下含服」同時被歸類為一般口服而自相衝突。
@@ -1266,6 +1274,231 @@ def run_live_gemini_benchmark(
     return _aggregate_report(
         mode="live-gemini",
         profile=f"live:{resolved_model}",
+        model=resolved_model,
+        dataset_path=target,
+        results=results,
+        input_price_per_1m=input_price_per_1m,
+        output_price_per_1m=output_price_per_1m,
+    )
+
+
+def validate_openai_compat_base_url(base_url: str) -> str:
+    """
+    驗證 OpenAI-Compatible API base URL（如本機 Ollama／vLLM／llama.cpp 或雲端閘道）：
+    僅允許本機 loopback 使用 http://，非 loopback 一律強制 https://，並拒絕內嵌憑證、
+    link-local metadata IP 與路徑遍歷，防止評測器成為 SSRF 跳板。
+    """
+    cleaned = base_url.strip()
+    if not cleaned:
+        raise ValueError("invalid_base_url")
+    parsed = urlparse(cleaned)
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise ValueError("invalid_base_url")
+    if ".." in parsed.path:
+        raise ValueError("invalid_base_url")
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        raise ValueError("invalid_base_url")
+
+    # 拒絕 link-local / 未指定位址（例如 169.254.169.254、0.0.0.0）。
+    try:
+        ip_obj = ipaddress.ip_address(host)
+        if ip_obj.is_link_local or ip_obj.is_unspecified:
+            raise ValueError("invalid_base_url")
+    except ValueError as exc:
+        if str(exc) == "invalid_base_url":
+            raise
+
+    # 強制觸發 parsed.port 與 httpx.URL 驗證，避免非數字或越界 port 在請求階段拋出 InvalidURL。
+    try:
+        _ = parsed.port
+        httpx.URL(cleaned)
+    except (ValueError, httpx.InvalidURL) as exc:
+        raise ValueError("invalid_base_url") from exc
+
+    is_loopback = host in _LOOPBACK_HOSTS
+    if parsed.scheme == "http":
+        if not is_loopback:
+            raise ValueError("insecure_non_loopback_base_url")
+    elif parsed.scheme != "https":
+        raise ValueError("invalid_base_url")
+
+    return cleaned.rstrip("/")
+
+
+def build_openai_compat_multimodal_messages(
+    case: GoldenCase,
+    image_bytes: bytes | None,
+) -> list[dict[str, object]]:
+    """
+    組裝與 Gemini 同源 7 條規則一致的 OpenAI Chat Completions 訊息格式；
+    讓本地 Ollama／vLLM／llama.cpp 與雲端閘道可用同一份 32 題題庫同台比較。
+    """
+    schema_hint = json.dumps(MEDICATION_DRAFT_RESPONSE_SCHEMA, ensure_ascii=False)
+    system_prompt = (
+        f"{build_medication_draft_prompt()}\n"
+        f"請嚴格回傳符合以下 JSON Schema 的單一 JSON 物件（不要使用 Markdown code fence）：\n"
+        f"{schema_hint}"
+    )
+    user_parts: list[dict[str, object]] = []
+    # 僅在實際有輸入文字時才附帶 text part；圖片專用題不送 {"type": "text", "text": null}，
+    # 避免嚴格驗證 content part 為字串的 OpenAI-compatible 端點拒收請求。
+    if case.input_text is not None and case.input_text.strip():
+        user_parts.append({"type": "text", "text": case.input_text})
+    if image_bytes is not None:
+        encoded = base64.b64encode(image_bytes).decode("ascii")
+        user_parts.append(
+            {
+                "type": "image_url",
+                "image_url": {"url": f"data:image/png;base64,{encoded}"},
+            }
+        )
+    return [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_parts},
+    ]
+
+
+def _call_openai_compat_for_case(
+    case: GoldenCase,
+    *,
+    base_url: str,
+    model: str,
+    api_key: str | None,
+    timeout_seconds: float,
+    client: httpx.Client,
+) -> tuple[str, int, int, int, float, str | None]:
+    image_bytes: bytes | None = None
+    if case.modality == "image" and case.image_path:
+        image_bytes = resolve_fixture_path(case.image_path).read_bytes()
+
+    request_body: dict[str, object] = {
+        "model": model,
+        "temperature": 0,
+        "response_format": {"type": "json_object"},
+        "messages": build_openai_compat_multimodal_messages(case, image_bytes),
+    }
+    headers: dict[str, str] = {"content-type": "application/json"}
+    if api_key:
+        headers["authorization"] = f"Bearer {api_key}"
+
+    endpoint = f"{base_url}/chat/completions"
+    start = time.perf_counter()
+    try:
+        response = client.post(
+            endpoint,
+            json=request_body,
+            headers=headers,
+            timeout=timeout_seconds,
+        )
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        if response.status_code >= 400:
+            return "", 0, 0, 0, elapsed_ms, f"openai_compat_http_{response.status_code}"
+        payload = response.json()
+    except httpx.TimeoutException:
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        return "", 0, 0, 0, elapsed_ms, "openai_compat_timeout"
+    except (httpx.HTTPError, json.JSONDecodeError, ValueError):
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        return "", 0, 0, 0, elapsed_ms, "openai_compat_transport_or_json_error"
+
+    if not isinstance(payload, dict):
+        return "", 0, 0, 0, elapsed_ms, "openai_compat_invalid_payload"
+
+    usage = payload.get("usage")
+    prompt_tokens = 0
+    output_tokens = 0
+    thinking_tokens = 0
+    if isinstance(usage, dict):
+        prompt_tokens = _parse_non_negative_int(usage.get("prompt_tokens"))
+        completion_total = _parse_non_negative_int(usage.get("completion_tokens"))
+        details = usage.get("completion_tokens_details")
+        if isinstance(details, dict):
+            thinking_tokens = min(
+                completion_total,
+                _parse_non_negative_int(details.get("reasoning_tokens")),
+            )
+        # OpenAI usage.completion_tokens 已包含 reasoning_tokens，而 _aggregate_report 沿用
+        # Gemini 慣例將 output_tokens + thinking_tokens 相加計費，因此這裡先扣除以避免重複計價。
+        output_tokens = max(0, completion_total - thinking_tokens)
+
+    choices = payload.get("choices")
+    raw_text = ""
+    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+        message = choices[0].get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, str):
+            raw_text = content
+
+    if not raw_text:
+        return (
+            "",
+            prompt_tokens,
+            output_tokens,
+            thinking_tokens,
+            elapsed_ms,
+            "openai_compat_no_content",
+        )
+    return raw_text, prompt_tokens, output_tokens, thinking_tokens, elapsed_ms, None
+
+
+def run_openai_compat_benchmark(
+    *,
+    base_url: str,
+    model: str,
+    api_key: str | None = None,
+    dataset_path: Path | None = None,
+    max_cases: int | None = None,
+    text_only: bool = False,
+    timeout_seconds: float = 60.0,
+    input_price_per_1m: float | None = None,
+    output_price_per_1m: float | None = None,
+    transport: httpx.BaseTransport | None = None,
+) -> BenchmarkReport:
+    """
+    以 OpenAI-Compatible API（Ollama / vLLM / llama.cpp）對 Golden Dataset 進行基準評測。
+    支援 `--text-only` 過濾圖片題，讓純文字地端模型也能直接對齊文字陷阱與安全邊界。
+    """
+    normalized_base = validate_openai_compat_base_url(base_url)
+    resolved_model = model.strip()
+    if not _SAFE_MODEL_NAME_RE.fullmatch(resolved_model) or ".." in resolved_model:
+        raise ValueError("invalid_model_name")
+
+    target = dataset_path or DEFAULT_GOLDEN_DATASET_PATH
+    # 若指定 text_only，先載入全集過濾出 text 題再套用 max_cases，確保題數如實反映文字題。
+    loaded = load_golden_dataset(target, max_cases=None if text_only else max_cases)
+    cases = [c for c in loaded if c.modality == "text"] if text_only else loaded
+    if text_only and max_cases is not None:
+        cases = cases[: max(0, max_cases)]
+
+    results: list[BenchmarkCaseResult] = []
+    with httpx.Client(verify=True, transport=transport) as client:
+        for case in cases:
+            raw_text, p_tok, o_tok, t_tok, latency_ms, reason_code = (
+                _call_openai_compat_for_case(
+                    case,
+                    base_url=normalized_base,
+                    model=resolved_model,
+                    api_key=api_key,
+                    timeout_seconds=timeout_seconds,
+                    client=client,
+                )
+            )
+            results.append(
+                grade_golden_case(
+                    case,
+                    raw_text,
+                    latency_ms=latency_ms,
+                    prompt_tokens=p_tok,
+                    output_tokens=o_tok,
+                    thinking_tokens=t_tok,
+                    reason_code=reason_code,
+                )
+            )
+
+    return _aggregate_report(
+        mode="live-openai-compat",
+        profile=f"openai-compat:{resolved_model}",
         model=resolved_model,
         dataset_path=target,
         results=results,

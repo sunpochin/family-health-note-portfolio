@@ -20,7 +20,10 @@ from python_multipart.multipart import (
     parse_options_header,
 )
 
-from family_health_note_voice_sidecar.extractor import extract_voice_care_draft
+from family_health_note_voice_sidecar.llm_extractor import (
+    OpenAICompatibleTranscriptExtractor,
+    TranscriptExtractor,
+)
 from family_health_note_voice_sidecar.schemas import (
     MAX_TRANSCRIPT_CHARS,
     HealthResponse,
@@ -408,9 +411,15 @@ _PARSE_AUDIO_OPENAPI_EXTRA: dict[str, Any] = {
 }
 
 
-def create_app(stt_provider: SpeechToTextProvider | None = None) -> FastAPI:
-    """建立可注入 STT 實作的 FastAPI 實例，方便單元測試隔離外部網路。"""
+def create_app(
+    stt_provider: SpeechToTextProvider | None = None,
+    extractor: TranscriptExtractor | None = None,
+) -> FastAPI:
+    """建立可注入 STT 與抽取器實作的 FastAPI 實例，方便單元測試隔離外部網路。"""
     resolved_stt = stt_provider if stt_provider is not None else WhisperHttpSttProvider.from_env()
+    resolved_extractor = (
+        extractor if extractor is not None else OpenAICompatibleTranscriptExtractor.from_env()
+    )
     # 在進流解析前與 STT 執行緒池同時設 8 席上限，避免多餘音檔在排隊等待時吃光記憶體。
     stt_limiter = anyio.CapacityLimiter(8)
     audio_admission_limiter = anyio.CapacityLimiter(8)
@@ -449,7 +458,7 @@ def create_app(stt_provider: SpeechToTextProvider | None = None) -> FastAPI:
         },
     )
     def parse_transcript(payload: VoiceParseTranscriptRequest) -> VoiceCareDraftResponse:
-        return extract_voice_care_draft(payload)
+        return resolved_extractor.extract(payload)
 
     @service.post(
         "/v1/voice-care/parse-audio",
@@ -532,7 +541,13 @@ def create_app(stt_provider: SpeechToTextProvider | None = None) -> FastAPI:
                     detail="invalid_stt_transcript_contract",
                 ) from exc
 
-            return extract_voice_care_draft(req)
+            # 避免 openai_compat 同步 HTTP 呼叫阻塞 FastAPI event loop；
+            # 透過執行緒池與併發上限隔離執行。
+            return await anyio.to_thread.run_sync(
+                resolved_extractor.extract,
+                req,
+                limiter=stt_limiter,
+            )
         finally:
             audio_admission_limiter.release()
 

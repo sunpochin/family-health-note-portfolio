@@ -3,7 +3,7 @@
 所在層：src/features/vitals/pages；可獨立呈現，也可嵌入每日照護的體重區段。
 主要關聯：patient_weight_measurement_records、DailyCarePage、lib/weight 與 Supabase RLS。
 */
-import { lazy, useEffect, useState } from 'react'
+import { lazy, useEffect, useRef, useState } from 'react'
 import dayjs from 'dayjs'
 import timezone from 'dayjs/plugin/timezone'
 import { supabase } from '../../../lib/supabase'
@@ -48,14 +48,24 @@ export function WeightPage({ patientId, patientName, userEmail, embedded = false
   // 拆開後讀取用 loading，送出交給共用的 useSaveStatus，跟 FluidBalancePage／PetEndocrinePage 一致。
   const [loading, setLoading] = useState(true)
   const { status, message: error, begin, succeed, fail, reset } = useSaveStatus()
+  // 用世代計數加上目前 patientId ref，防止 A -> B（甚至 A -> B -> A）途中 A 的在途儲存回應覆寫 B 的畫面狀態。
+  const activePatientIdRef = useRef(patientId)
+  const patientEpochRef = useRef(0)
+  activePatientIdRef.current = patientId
 
   useEffect(() => {
     let cancelled = false
+    activePatientIdRef.current = patientId
+    // 切換病人時必須同步清空前一位的暫存紀錄、編輯槽位與表單值，避免讀取中或讀取失敗時誤用前一位的 row UUID。
+    setLoadError(false)
+    setTodayRecords({})
+    setRecent([])
+    setEditingMeasurement(null)
+    setWeight('')
     setLoading(true)
     reset()
     if (isDemoMode()) {
       // 展示模式不能碰真實資料庫；空狀態仍保留十二個槽位，讓 Demo 可驗收當日密集量測流程。
-      setLoadError(false)
       const records = readDemoWeightRecords(patientId) as WeightMeasurementRecord[]
       const currentDayRecords = records.reduce<Partial<Record<WeightMeasurementNumber, WeightMeasurementRecord>>>((result, record) => {
         if (record.measured_on === taipeiWeightDate() && isWeightMeasurementNumber(record.measurement_number)) result[record.measurement_number] = record
@@ -67,7 +77,10 @@ export function WeightPage({ patientId, patientName, userEmail, embedded = false
       setEditingMeasurement(null)
       setWeight('')
       setLoading(false)
-      return () => { cancelled = true }
+      return () => {
+        cancelled = true
+        patientEpochRef.current += 1
+      }
     }
     void supabase.from('patient_weight_measurement_records')
       .select('id, patient_id, weight_kg, measured_on, measurement_number, measured_at')
@@ -80,6 +93,11 @@ export function WeightPage({ patientId, patientName, userEmail, embedded = false
         if (cancelled) return
         if (fetchError) {
           console.error('[weight fetch error]', fetchError)
+          // 讀取失敗時明確保持空資料並停用儲存，避免照護者在不知道既有槽位的情況下誤寫或覆蓋舊資料。
+          setTodayRecords({})
+          setRecent([])
+          setEditingMeasurement(null)
+          setWeight('')
           setLoadError(true)
           setLoading(false)
           return
@@ -97,7 +115,10 @@ export function WeightPage({ patientId, patientName, userEmail, embedded = false
         setWeight('')
         setLoading(false)
       })
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+      patientEpochRef.current += 1
+    }
     // reset 來自 useSaveStatus 的 useCallback，identity 穩定；這個 effect 只該在切換照護對象時重跑。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patientId])
@@ -118,14 +139,18 @@ export function WeightPage({ patientId, patientName, userEmail, embedded = false
   }
 
   const save = async () => {
-    if (!userEmail || !isValidWeightInput(weight) || status === 'saving') return
+    // 讀取中或讀取失敗時不允許送出，避免在未知既有槽位／紀錄狀態下覆蓋或誤寫他人的列。
+    if (!userEmail || loading || loadError || !isValidWeightInput(weight) || status === 'saving') return
+    const requestPatientId = patientId
+    const requestEpoch = patientEpochRef.current
+    const currentRecord = todayRecords[selectedMeasurement]
+    if (currentRecord?.patient_id && currentRecord.patient_id !== requestPatientId) return
     begin()
     if (isDemoMode()) {
       // 更新既有槽位要沿用原 ID，否則 localStorage 會同時留下新舊兩筆相同槽位。
-      const record: DemoWeightRecord = { id: todayRecords[selectedMeasurement]?.id ?? `demo-weight-${Date.now()}`, patient_id: patientId, weight_kg: roundWeightKg(weight), measured_on: taipeiWeightDate(), measurement_number: selectedMeasurement, measured_at: new Date().toISOString() }
+      const record: DemoWeightRecord = { id: currentRecord?.id ?? `demo-weight-${Date.now()}`, patient_id: requestPatientId, weight_kg: roundWeightKg(weight), measured_on: taipeiWeightDate(), measurement_number: selectedMeasurement, measured_at: new Date().toISOString() }
       saveDemoWeightRecord(record)
-      const updated = { ...todayRecords, [selectedMeasurement]: record }
-      setTodayRecords(updated)
+      setTodayRecords(current => ({ ...current, [selectedMeasurement]: record }))
       setRecent(current => [record as WeightMeasurementRecord, ...current.filter(item => item.id !== record.id)])
       // 存完一律回到「記錄新的一筆」；下一個空槽由 selectedMeasurement 自己算出來。
       setEditingMeasurement(null)
@@ -133,12 +158,13 @@ export function WeightPage({ patientId, patientName, userEmail, embedded = false
       succeed('')
       return
     }
-    const currentRecord = todayRecords[selectedMeasurement]
-    const payload = { patient_id: patientId, profile_email: userEmail.toLowerCase(), weight_kg: roundWeightKg(weight), measured_on: taipeiWeightDate(), measurement_number: selectedMeasurement, measured_at: new Date().toISOString(), recorded_by: userEmail.toLowerCase() }
+    const payload = { patient_id: requestPatientId, profile_email: userEmail.toLowerCase(), weight_kg: roundWeightKg(weight), measured_on: taipeiWeightDate(), measurement_number: selectedMeasurement, measured_at: new Date().toISOString(), recorded_by: userEmail.toLowerCase() }
+    // 更新條件除了 id 也必須帶上 patient_id，與 DB 端 forbid_patient_id_change trigger 形成雙層防護（AGENTS.md § 3.5）。
     const saveRequest = currentRecord
-      ? supabase.from('patient_weight_measurement_records').update(payload).eq('id', currentRecord.id)
+      ? supabase.from('patient_weight_measurement_records').update(payload).eq('id', currentRecord.id).eq('patient_id', requestPatientId)
       : supabase.from('patient_weight_measurement_records').insert(payload)
     const { data, error: saveError } = await saveRequest.select('id, patient_id, weight_kg, measured_on, measurement_number, measured_at').single()
+    if (patientEpochRef.current !== requestEpoch || activePatientIdRef.current !== requestPatientId) return
     if (saveError) {
       // 空槽位由唯一鍵保護；競態失敗時不覆蓋別台裝置的讀值，讓照護者重新讀取後再選槽位。
       console.error('[weight save error]', saveError)
@@ -146,8 +172,7 @@ export function WeightPage({ patientId, patientName, userEmail, embedded = false
       return
     }
     const record = data as WeightMeasurementRecord
-    const updated = { ...todayRecords, [selectedMeasurement]: record }
-    setTodayRecords(updated)
+    setTodayRecords(current => ({ ...current, [selectedMeasurement]: record }))
     setRecent(current => [record, ...current.filter(item => item.id !== record.id)].sort((left, right) => right.measured_on.localeCompare(left.measured_on) || left.measurement_number - right.measurement_number))
     // 存完一律回到「記錄新的一筆」；下一個空槽由 selectedMeasurement 自己算出來。
     setEditingMeasurement(null)
@@ -178,9 +203,9 @@ export function WeightPage({ patientId, patientName, userEmail, embedded = false
          en: `Editing the record from ${dayjs(editingRecord.measured_at).tz(TZ).format('HH:mm')}`,
         })}
       </p>}
-      <div className="mt-2 flex items-center gap-3"><input id="weight-kg" type="number" inputMode="decimal" min={WEIGHT_MIN_KG} max={WEIGHT_MAX_KG} step={WEIGHT_INPUT_STEP} value={weight} disabled={status === 'saving'} onChange={event => setWeight(event.target.value === '' ? '' : Number(event.target.value))} className="min-w-0 flex-1 rounded-xl border-2 border-control-border px-4 py-3 text-2xl font-bold tabular-nums focus-visible:border-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700" /><span className="text-lg font-bold text-slate-500">kg</span></div>
+      <div className="mt-2 flex items-center gap-3"><input id="weight-kg" type="number" inputMode="decimal" min={WEIGHT_MIN_KG} max={WEIGHT_MAX_KG} step={WEIGHT_INPUT_STEP} value={weight} disabled={status === 'saving' || loading || loadError} onChange={event => setWeight(event.target.value === '' ? '' : Number(event.target.value))} className="min-w-0 flex-1 rounded-xl border-2 border-control-border px-4 py-3 text-2xl font-bold tabular-nums focus-visible:border-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700" /><span className="text-lg font-bold text-slate-500">kg</span></div>
       <div className="mt-3 flex gap-2">
-        <button type="button" disabled={!userEmail || !isValidWeightInput(weight) || status === 'saving' || (!editingRecord && todayCount >= WEIGHT_MEASUREMENTS_PER_DAY)} onClick={save} className="min-h-11 flex-1 rounded-xl bg-blue-700 px-4 py-3 font-bold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2 disabled:bg-slate-300">{status === 'saving' ? text({ id: 'Menyimpan…', zh: '儲存中…', en: 'Saving...' }) : editingRecord ? text({ id: 'Perbarui catatan', zh: '更新這筆', en: 'Update this' }) : todayCount >= WEIGHT_MEASUREMENTS_PER_DAY ? text({ id: 'Batas hari ini tercapai', zh: '今天已達記錄上限', en: 'Record limit reached today' }) : text({ id: 'Simpan berat badan', zh: '儲存體重', en: 'Save weight' })}</button>
+        <button type="button" disabled={!userEmail || loading || loadError || !isValidWeightInput(weight) || status === 'saving' || (!editingRecord && todayCount >= WEIGHT_MEASUREMENTS_PER_DAY)} onClick={save} className="min-h-11 flex-1 rounded-xl bg-blue-700 px-4 py-3 font-bold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2 disabled:bg-slate-300">{status === 'saving' ? text({ id: 'Menyimpan…', zh: '儲存中…', en: 'Saving...' }) : editingRecord ? text({ id: 'Perbarui catatan', zh: '更新這筆', en: 'Update this' }) : todayCount >= WEIGHT_MEASUREMENTS_PER_DAY ? text({ id: 'Batas hari ini tercapai', zh: '今天已達記錄上限', en: 'Record limit reached today' }) : text({ id: 'Simpan berat badan', zh: '儲存體重', en: 'Save weight' })}</button>
         {editingRecord && <button type="button" onClick={cancelEdit} disabled={status === 'saving'} className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 font-bold text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2 disabled:opacity-60">{text({ id: 'Batal', zh: '取消', en: 'Cancel' })}</button>}
       </div>
       {status === 'ok' && <p role="status" className="mt-2 text-sm font-semibold text-green-700">{text({ id: 'Berat badan tersimpan.', zh: '體重已儲存。', en: 'Weight saved.' })}</p>}

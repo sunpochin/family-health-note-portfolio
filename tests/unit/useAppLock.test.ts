@@ -31,9 +31,17 @@ mock.module('../../src/lib/nativeAppLock', () => ({
 }))
 
 const { useAppLock } = await import('../../src/hooks/useAppLock')
-const { readAppLockPreference, saveAppLockPreference, saveLastBackgroundAt } = await import('../../src/lib/preferences/appLockPreference')
+const {
+  readAppLockLocked,
+  readAppLockPreference,
+  readLastBackgroundAt,
+  saveAppLockLocked,
+  saveAppLockPreference,
+  saveLastBackgroundAt,
+} = await import('../../src/lib/preferences/appLockPreference')
 
 const store = new Map<string, string>()
+let setItemThrows = false
 const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
 beforeAll(() => {
   Object.defineProperty(globalThis, 'localStorage', {
@@ -41,7 +49,10 @@ beforeAll(() => {
     writable: true,
     value: {
       getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => { store.set(key, value) },
+      setItem: (key: string, value: string) => {
+        if (setItemThrows) throw new Error('QuotaExceededError')
+        store.set(key, value)
+      },
       removeItem: (key: string) => { store.delete(key) },
     },
   })
@@ -55,6 +66,7 @@ const realNow = Date.now
 let now = 1_700_000_000_000
 beforeEach(() => {
   store.clear()
+  setItemThrows = false
   handlers.clear()
   removedListeners = 0
   privacyCoverCalls.length = 0
@@ -233,7 +245,134 @@ describe('useAppLock', () => {
     await flush()
     expect(hook.current.locked).toBe(false)
     expect(readAppLockPreference().enabled).toBe(false)
+    expect(readAppLockLocked()).toBe(false)
     expect(privacyCoverCalls.at(-1)).toBe(false)
+    hook.unmount()
+  })
+
+  test('does not clear persisted locked flag on unavailable when disabling preference fails to persist', async () => {
+    saveAppLockPreference({ enabled: true, timeoutMinutes: 5 })
+    saveLastBackgroundAt(now - 30 * MINUTE)
+    saveAppLockLocked(true)
+    setItemThrows = true
+    nextAuthResult = 'unavailable'
+    const hook = renderHook(() => useAppLock(true, 'reason'))
+    await flush()
+    expect(hook.current.locked).toBe(false)
+    expect(readAppLockPreference().enabled).toBe(true)
+    expect(readAppLockLocked()).toBe(true)
+    hook.unmount()
+  })
+
+  test('stays locked on cold start 3 seconds after inactive and pause while locked', async () => {
+    const staleBackgroundAt = now - 30 * MINUTE
+    saveAppLockPreference({ enabled: true, timeoutMinutes: 5 })
+    saveLastBackgroundAt(staleBackgroundAt)
+    nextAuthResult = 'cancelled'
+    const first = renderHook(() => useAppLock(true, 'reason'))
+    expect(first.current.locked).toBe(true)
+    await flush()
+    expect(readAppLockLocked()).toBe(true)
+
+    // 模擬取消 Face ID 後滑開多工畫面觸發 inactive 與 pause，不得把離開時間刷新為當下。
+    first.act(() => emit('appStateChange', false))
+    first.act(() => emit('pause'))
+    expect(readLastBackgroundAt()).toBe(staleBackgroundAt)
+    expect(readAppLockLocked()).toBe(true)
+    first.unmount()
+
+    // 模擬強關後 3 秒冷啟動，即使尚未超過逾時仍須直接上鎖。
+    now += 3_000
+    const relaunched = renderHook(() => useAppLock(true, 'reason'))
+    expect(relaunched.current.locked).toBe(true)
+    await flush()
+    expect(authenticateAppLock).toHaveBeenCalledTimes(2)
+    relaunched.unmount()
+  })
+
+  test('stays locked on cold start when persisted locked flag is true even if lastBackgroundAt is recent', async () => {
+    saveAppLockPreference({ enabled: true, timeoutMinutes: 5 })
+    saveLastBackgroundAt(now)
+    saveAppLockLocked(true)
+    nextAuthResult = 'cancelled'
+    const hook = renderHook(() => useAppLock(true, 'reason'))
+    expect(hook.current.locked).toBe(true)
+    await flush()
+    expect(authenticateAppLock).toHaveBeenCalledTimes(1)
+    hook.unmount()
+  })
+
+  test('failed verification keeps persisted locked flag set', async () => {
+    saveAppLockPreference({ enabled: true, timeoutMinutes: 5 })
+    saveLastBackgroundAt(now - 30 * MINUTE)
+    nextAuthResult = 'failed'
+    const hook = renderHook(() => useAppLock(true, 'reason'))
+    await flush()
+    expect(hook.current.locked).toBe(true)
+    expect(readAppLockLocked()).toBe(true)
+    hook.unmount()
+  })
+
+  test('stays unlocked on cold start 3 seconds after leaving following a successful unlock', async () => {
+    saveAppLockPreference({ enabled: true, timeoutMinutes: 5 })
+    saveLastBackgroundAt(now - 30 * MINUTE)
+    nextAuthResult = 'success'
+    const first = renderHook(() => useAppLock(true, 'reason'))
+    expect(first.current.locked).toBe(true)
+    await flush()
+    expect(first.current.locked).toBe(false)
+    expect(readAppLockLocked()).toBe(false)
+
+    // 驗證成功後離開 3 秒再冷啟動，應維持解鎖且不再跳出驗證。
+    goBackground(first)
+    now += 3_000
+    first.unmount()
+    authenticateAppLock.mockClear()
+
+    const relaunched = renderHook(() => useAppLock(true, 'reason'))
+    expect(relaunched.current.locked).toBe(false)
+    await flush()
+    expect(authenticateAppLock).not.toHaveBeenCalled()
+    relaunched.unmount()
+  })
+
+  test('stays unlocked on immediate reload 3 seconds after successful unlock even without background events', async () => {
+    saveAppLockPreference({ enabled: true, timeoutMinutes: 5 })
+    saveLastBackgroundAt(now - 30 * MINUTE)
+    nextAuthResult = 'success'
+    const first = renderHook(() => useAppLock(true, 'reason'))
+    await flush()
+    expect(first.current.locked).toBe(false)
+    expect(readAppLockLocked()).toBe(false)
+
+    now += 3_000
+    first.unmount()
+    authenticateAppLock.mockClear()
+
+    const relaunched = renderHook(() => useAppLock(true, 'reason'))
+    expect(relaunched.current.locked).toBe(false)
+    await flush()
+    expect(authenticateAppLock).not.toHaveBeenCalled()
+    relaunched.unmount()
+  })
+
+  test('skipped inactive while locked does not block pause backup after unlocking', async () => {
+    saveAppLockPreference({ enabled: true, timeoutMinutes: 5 })
+    saveLastBackgroundAt(now - 30 * MINUTE)
+    nextAuthResult = 'cancelled'
+    const hook = renderHook(() => useAppLock(true, 'reason'))
+    await flush()
+    // 上鎖中觸發 inactive 不該把 stampedSinceActive 設成 true。
+    hook.act(() => emit('appStateChange', false))
+
+    nextAuthResult = 'success'
+    hook.act(() => { void hook.current.unlock() })
+    await flush()
+    expect(hook.current.locked).toBe(false)
+
+    now += 2_000
+    hook.act(() => emit('pause'))
+    expect(readLastBackgroundAt()).toBe(now)
     hook.unmount()
   })
 

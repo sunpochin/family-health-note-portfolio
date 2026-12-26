@@ -17,10 +17,44 @@ export type NativeAppLink = {
   hash: string
 }
 
-// 只接受正式站 host。staging host 刻意不列：同一個 bundle ID 目前同時服務兩個環境，
-// 要等 native config（entitlement／intent-filter／各環境一份 AASA）那一步一起決定哪個 build 認哪個 host，
-// 否則 staging App 可能攔到 production 邀請連結（issue #820 的 open question）。
-export const NATIVE_APP_LINK_HOSTS: readonly string[] = [new URL(APP_CANONICAL_URL).hostname]
+export const CANONICAL_NATIVE_APP_LINK_HOST: string = new URL(APP_CANONICAL_URL).hostname
+
+// 僅允許合法的純 ASCII 網域名稱（至少含一個點號與頂級網域，不含 scheme、port、path、空白或萬用字元）。
+const EXTRA_APP_LINK_HOST_PATTERN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
+
+export type NativeAppLinkEnv = {
+  VITE_APP_ENV?: string
+  VITE_NATIVE_APP_LINK_EXTRA_HOSTS?: string
+}
+
+/**
+ * 決定原生殼允許攔截的 Universal Links／App Links host 白名單。
+ * 為什麼 production 一律忽略額外 host：TestFlight／App Store 正式包只服務正式站網址；
+ * 即使建置環境誤留測試變數，正式包也絕不接受其他網域的邀請或分享連結。
+ * 僅在 `VITE_APP_ENV` 明確為 `staging` 或 `local` 時，才允許開發者本機 Xcode 透過 `VITE_NATIVE_APP_LINK_EXTRA_HOSTS` 驗收測試網域。
+ */
+export function resolveNativeAppLinkHosts(env: NativeAppLinkEnv = {}): readonly string[] {
+  if (env.VITE_APP_ENV !== 'staging' && env.VITE_APP_ENV !== 'local') {
+    return [CANONICAL_NATIVE_APP_LINK_HOST]
+  }
+  const rawExtra = env.VITE_NATIVE_APP_LINK_EXTRA_HOSTS?.trim() ?? ''
+  if (!rawExtra) {
+    return [CANONICAL_NATIVE_APP_LINK_HOST]
+  }
+  const hosts: string[] = [CANONICAL_NATIVE_APP_LINK_HOST]
+  for (const part of rawExtra.split(',')) {
+    const candidate = part.trim().toLowerCase()
+    if (!candidate || !EXTRA_APP_LINK_HOST_PATTERN.test(candidate)) continue
+    if (!hosts.includes(candidate)) hosts.push(candidate)
+  }
+  return hosts
+}
+
+// 刻意只點名讀取兩個屬性，不把整個 import.meta.env 物件傳進函式，避免 Vite 將其他環境變數整包具現化進前端 bundle。
+export const NATIVE_APP_LINK_HOSTS: readonly string[] = resolveNativeAppLinkHosts({
+  VITE_APP_ENV: import.meta.env?.VITE_APP_ENV,
+  VITE_NATIVE_APP_LINK_EXTRA_HOSTS: import.meta.env?.VITE_NATIVE_APP_LINK_EXTRA_HOSTS,
+})
 
 // 三條入口產生的 token 都是 32 bytes CSPRNG 轉 hex（shareLinks.generateShareToken、邀請 RPC）；
 // 形狀先在這裡鎖死，任何超長、非 hex 或多餘欄位都不會被帶進 WebView。
@@ -121,9 +155,14 @@ async function recordAppLink(target: string, storage: AppLinkStorage | undefined
  */
 export async function openNativeAppLink(
   rawUrl: string,
-  options: { fromLaunch?: boolean, location?: AppLinkLocation, storage?: AppLinkStorage } = {},
+  options: {
+    fromLaunch?: boolean
+    location?: AppLinkLocation
+    storage?: AppLinkStorage
+    allowedHosts?: readonly string[]
+  } = {},
 ): Promise<boolean> {
-  const link = parseNativeAppLink(rawUrl)
+  const link = parseNativeAppLink(rawUrl, options.allowedHosts ?? NATIVE_APP_LINK_HOSTS)
   if (!link) return false
   const location = options.location ?? (typeof window === 'undefined' ? undefined : window.location)
   if (!location) return false

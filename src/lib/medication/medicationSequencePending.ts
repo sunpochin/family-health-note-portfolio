@@ -7,7 +7,7 @@ import { nextSequenceDue, type SequenceRun } from './medicationSequence'
 import { isJsonRecord, parseStorageJson, safeRemoveStorageKey } from '../storageJson'
 
 export type PendingSequenceUse = { owner: string; patient_id: string; run_id: string; step: number; request_id: string; taken_at: string; reason: string
-  status?: 'review' | 'resolved'; failure_code?: string; resolved_at?: string; resolution_note?: string; medication_name?: string; site?: string }
+  status?: 'review' | 'hold_required' | 'resolved'; failure_code?: string; resolved_at?: string; resolution_note?: string; medication_name?: string; site?: string }
 const PREFIX = 'family-health-note.sequence-pending.v1:'
 const LEGACY_PREFIX = 'jia-jian-log.sequence-pending.v1:'
 const PENDING_SEQUENCE_USE_KEYS = new Set([
@@ -51,7 +51,7 @@ function parsePendingSequenceUse(
     typeof taken_at !== 'string' || !Number.isFinite(Date.parse(taken_at)) ||
     typeof reason !== 'string'
   ) return null
-  if (status !== undefined && status !== 'review' && status !== 'resolved') return null
+  if (status !== undefined && status !== 'review' && status !== 'hold_required' && status !== 'resolved') return null
   if (
     !isOptionalString(failure_code) ||
     !isOptionalString(resolved_at) ||
@@ -190,12 +190,64 @@ export function markSequenceUseForReview(item: PendingSequenceUse, code: string,
   safeRemoveStorageKey(storage, legacyKey(item))
 }
 
+/**
+ * 伺服器因啟用中血壓暫停規則或未解除當日暫停而拒絕直接寫入時，保留本機使用證據並標為可恢復的 hold_required，
+ * 避免將仍可透過藥卡血壓確認完成的流程誤鎖成永久卡死的 review 狀態。
+ */
+export function markSequenceUseForHoldConfirmation(item: PendingSequenceUse, storage: Storage | undefined = globalThis.localStorage) {
+  if (!storage) throw new Error('sequence_pending_storage_unavailable')
+  const matched = findMatchedTargetKey(item, storage)
+  if (!matched) return
+  storage.setItem(key(item), JSON.stringify({ ...item, status: 'hold_required', failure_code: 'medication_hold_confirmation_required' }))
+  // 與 markSequenceUseForReview 相同，升級寫入新鍵後清理可能殘留的舊鍵副本。
+  safeRemoveStorageKey(storage, legacyKey(item))
+}
+
 export function resolveSequenceUse(item: PendingSequenceUse, note: string, storage: Storage | undefined = globalThis.localStorage) {
-  const matched = storage && item.status === 'review' && note.trim() ? findMatchedTargetKey(item, storage) : null
+  const closable = item.status === 'review' || item.status === 'hold_required'
+  const matched = storage && closable && note.trim() ? findMatchedTargetKey(item, storage) : null
   if (!storage || !matched) throw new Error('sequence_review_changed')
   // 只解除本機阻擋，原實際時間／請求／說明與本次核對說明一併留存；不偽造伺服器用藥紀錄。
   storage.setItem(key(item), JSON.stringify({ ...item, status: 'resolved', resolved_at: new Date().toISOString(), resolution_note: note.trim() }))
   // 無論本次命中新鍵或舊鍵，寫入新鍵成功後一律順手清理可能殘留的舊鍵副本。
+  safeRemoveStorageKey(storage, legacyKey(item))
+}
+
+/** hold_required 的步驟已被其他紀錄填入時使用的核對代碼；前端據此顯示「確認是否同一次使用」而非伺服器拒絕。 */
+export const HOLD_STEP_RECORDED_ELSEWHERE = 'hold_step_recorded_elsewhere'
+
+/**
+ * 只有伺服器事實帶著同一個 request_id（source_id）才代表本機這筆已被接手，可安全清除。
+ * 不能只比對 run／step：藥卡受控確認會產生新的 intake UUID，與「另一位照護者另外給藥」在資料上無法區分，
+ * 直接清除會抹掉本機原使用時間與說明，並漏掉重複給藥警示（PR #1587 review P1）。
+ */
+export function shouldClearPendingSequenceUse(pending: PendingSequenceUse, runs: SequenceRun[]): boolean {
+  return runs.some(run => run.uses.some(use => use.source_id === pending.request_id))
+}
+
+/**
+ * hold_required 的步驟已由其他 source（藥卡確認或其他裝置）記錄時，無法證明是同一次使用，
+ * 必須轉為 review 保留證據並要求照護者核對，比照 RPC 的 concurrent_use_review 處理。
+ */
+export function shouldReviewHoldRequiredSequenceUse(pending: PendingSequenceUse, runs: SequenceRun[]): boolean {
+  if (pending.status !== 'hold_required') return false
+  return runs.some(run => {
+    if (run.id !== pending.run_id) return false
+    const use = run.uses[pending.step]
+    return !!use && use.source_id !== pending.request_id
+  })
+}
+
+/**
+ * 顯式重試 hold_required 項目卻遇到斷線／503 時，退回一般待同步狀態並保留原 request_id 與實際時間，
+ * 讓連線恢復後的背景 flush 能自動補送；否則 hold_required 會被 flush 略過而永遠停留未保存（PR #1587 review P2）。
+ */
+export function markSequenceUseForRetry(item: PendingSequenceUse, storage: Storage | undefined = globalThis.localStorage) {
+  if (!storage) throw new Error('sequence_pending_storage_unavailable')
+  const matched = findMatchedTargetKey(item, storage)
+  if (!matched) return
+  const { status: _status, failure_code: _failure, ...rest } = item
+  storage.setItem(key(item), JSON.stringify(rest))
   safeRemoveStorageKey(storage, legacyKey(item))
 }
 
@@ -227,6 +279,8 @@ export function clearPendingSequenceUse(item: PendingSequenceUse, storage: Stora
 export function projectPendingSequenceUses(runs: SequenceRun[], pending: PendingSequenceUse[]): SequenceRun[] {
   return runs.map((run): SequenceRun => {
     if (pending.some(p => p.patient_id === run.patient_id && p.run_id === run.id && p.status === 'review')) return { ...run, status: 'review', pending: true, next_due_at: null, notification_ready: false }
+    // hold_required 不可將 run 投影成永久卡死的 review；保持伺服器狀態與倒數，並標記需先經藥卡完成血壓暫停確認。
+    if (pending.some(p => p.patient_id === run.patient_id && p.run_id === run.id && p.status === 'hold_required')) return { ...run, holdConfirmationRequired: true }
     const item = pending.find(p => p.patient_id === run.patient_id && p.run_id === run.id && p.step === run.uses.length)
     if (!item || run.status !== 'active') return run
     const step = run.steps[item.step]

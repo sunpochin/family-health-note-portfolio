@@ -34,7 +34,10 @@ export type BpInsert = Omit<BpRecord, 'id' | 'created_at'>
 export * from './bpStandard'
 
 export interface ReadingEvaluation {
+  // 合併心跳警示後的警示等級（保留 danger／danger-low 優先於 pulseWarning 語意，也供 alertTone 識別 pulse-warning）。
   level: AlertLevel
+  // 純血壓主導規則等級（bpRule.webAlertLevel），不受 pulse > 120 覆寫；與 Edge 端 BpNotificationEvaluation.bpLevel 對齊。
+  bpLevel: AlertLevel
   labels: BpRule['labels']
   recommendations: BpRule['recommendations']
   pulseWarning: boolean
@@ -110,7 +113,7 @@ export function evaluateReading(
   const bpRecommendations = joinRecommendations(bpRules.map(item => item.recommendations))
 
   if (!pulseWarning) {
-    return { level, labels: bpLabels, recommendations: bpRecommendations, pulseWarning, bpRule: rule, bpRules, standardKey: standard.key }
+    return { level, bpLevel, labels: bpLabels, recommendations: bpRecommendations, pulseWarning, bpRule: rule, bpRules, standardKey: standard.key }
   }
 
   const pulseLabels = { id: '⚠️ Denyut jantung >120', zh: '⚠️ 心跳 >120', en: '⚠️ Heartbeat > 120' }
@@ -123,6 +126,7 @@ export function evaluateReading(
   const hasBpFlag = bpLevel !== 'normal'
   return {
     level,
+    bpLevel,
     labels: hasBpFlag ? joinLabels([bpLabels, pulseLabels]) : pulseLabels,
     recommendations: hasBpFlag ? joinRecommendations([bpRecommendations, pulseRecommendations]) : pulseRecommendations,
     pulseWarning,

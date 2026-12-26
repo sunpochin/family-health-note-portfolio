@@ -122,43 +122,44 @@ export function DailyCarePage({ subject, patientId, patientName, availablePatien
   const activeCareRecipientType = availablePatients.find(patient => patient.patientId === patientId)?.careRecipientType
 
   const renderPanel = (module: DailyCareModule) => {
+    // 為什麼所有病人級面板都掛 key={patientId}：區塊透過 hidden 常駐掛載以保留「切換頁籤」時的草稿，
+    // 但「切換病人」時必須卸載重建，才能同步清掉草稿、編輯中的紀錄 UUID 與在途請求回寫資格（AGENTS.md § 3.5）。
     switch (module.id) {
       case 'bloodPressure':
-        return <InputPage embedded subject={subject} patientId={patientId} patientName={patientName} availablePatients={availablePatients} userEmail={userEmail} onSubjectSelect={onSubjectSelect} measurementSession={measurementSession} onMeasurementSessionStart={onMeasurementSessionStart} onMeasurementSessionComplete={onMeasurementSessionComplete} onSavingChange={setBpSaving} visible={activeSection === module.id} />
+        return <InputPage key={patientId} embedded subject={subject} patientId={patientId} patientName={patientName} availablePatients={availablePatients} userEmail={userEmail} onSubjectSelect={onSubjectSelect} measurementSession={measurementSession} onMeasurementSessionStart={onMeasurementSessionStart} onMeasurementSessionComplete={onMeasurementSessionComplete} onSavingChange={setBpSaving} visible={activeSection === module.id} />
       case 'temperature':
-        return <TemperaturePage subject={subject} patientId={patientId} patientName={patientName} availablePatients={availablePatients} userEmail={userEmail} onSubjectSelect={onSubjectSelect} embedded />
+        return <TemperaturePage key={patientId} subject={subject} patientId={patientId} patientName={patientName} availablePatients={availablePatients} userEmail={userEmail} onSubjectSelect={onSubjectSelect} embedded />
       case 'medication':
         return canUseMedication && userEmail
-          ? <MedicationPage embedded manageablePatients={manageablePatients} ownPatientId={ownPatientId} selectedPatientId={patientId} availablePatients={availablePatients} userEmail={userEmail} onSubjectSelect={onSubjectSelect} slotsExpandedByDefault={medicationSlotsExpanded} nameEnglishFirst={medicationNameEnglishFirst} />
+          ? <MedicationPage key={patientId} embedded manageablePatients={manageablePatients} ownPatientId={ownPatientId} selectedPatientId={patientId} availablePatients={availablePatients} userEmail={userEmail} onSubjectSelect={onSubjectSelect} slotsExpandedByDefault={medicationSlotsExpanded} nameEnglishFirst={medicationNameEnglishFirst} />
           : null
       case 'nutrition':
-        return <NutritionPage patientId={patientId} patientName={patientName} userEmail={userEmail} />
+        return <NutritionPage key={patientId} patientId={patientId} patientName={patientName} userEmail={userEmail} />
       case 'weight':
-        return <WeightPage embedded patientId={patientId} patientName={patientName} userEmail={userEmail} />
+        return <WeightPage key={patientId} embedded patientId={patientId} patientName={patientName} userEmail={userEmail} />
       case 'petLiquidIntake':
-        return <PetLiquidIntakePage patientId={patientId} patientName={patientName} userEmail={userEmail} />
+        return <PetLiquidIntakePage key={patientId} patientId={patientId} patientName={patientName} userEmail={userEmail} />
       case 'petDigestion':
-        return <PetDigestionPage patientId={patientId} patientName={patientName} userEmail={userEmail} />
+        return <PetDigestionPage key={patientId} patientId={patientId} patientName={patientName} userEmail={userEmail} />
       case 'stoolBlood':
-        // 換人就重建表單，連同在途請求的回寫資格一起撤銷，避免草稿或結果跨病人。
         // Demo 的虛構對象沒有正式 care_access 能力欄位，但允許本機試填；正式身分缺能力時仍只讀。
         return <StoolBloodPage key={patientId} patientId={patientId} userEmail={userEmail} canRecord={isDemoMode() || (availablePatients.find(patient => patient.patientId === patientId)?.canRecord ?? false)} visible={activeSection === module.id} />
       case 'petAppetite':
-        return <PetAppetitePage patientId={patientId} patientName={patientName} userEmail={userEmail} />
+        return <PetAppetitePage key={patientId} patientId={patientId} patientName={patientName} userEmail={userEmail} />
       case 'petFluidTherapy':
-        return <PetFluidTherapyPage patientId={patientId} patientName={patientName} userEmail={userEmail} />
+        return <PetFluidTherapyPage key={patientId} patientId={patientId} patientName={patientName} userEmail={userEmail} />
       case 'petEndocrine':
-        return <PetEndocrinePage patientId={patientId} patientName={patientName} userEmail={userEmail} careRecipientType={activeCareRecipientType} />
+        return <PetEndocrinePage key={patientId} patientId={patientId} patientName={patientName} userEmail={userEmail} careRecipientType={activeCareRecipientType} />
       case 'dementiaCare':
-        return <DementiaCarePage patientId={patientId} patientName={patientName} userEmail={userEmail} />
+        return <DementiaCarePage key={patientId} patientId={patientId} patientName={patientName} userEmail={userEmail} />
       case 'fluidBalance':
-        return <FluidBalancePage patientId={patientId} patientName={patientName} userEmail={userEmail} />
+        return <FluidBalancePage key={patientId} patientId={patientId} patientName={patientName} userEmail={userEmail} />
       case 'careReminders':
-        return <CareDueRemindersPage patientId={patientId} canManage={availablePatients.find(patient => patient.patientId === patientId)?.canManageMedication ?? false} careRecipientType={activeCareRecipientType} />
+        return <CareDueRemindersPage key={patientId} patientId={patientId} canManage={availablePatients.find(patient => patient.patientId === patientId)?.canManageMedication ?? false} careRecipientType={activeCareRecipientType} />
       case 'visitQuestions':
-        return <VisitQuestionsPage patientId={patientId} />
+        return <VisitQuestionsPage key={patientId} patientId={patientId} />
       case 'labResults':
-        return <LabResultsPage patientId={patientId} patientName={patientName} userEmail={userEmail} />
+        return <LabResultsPage key={patientId} patientId={patientId} patientName={patientName} userEmail={userEmail} />
     }
   }
 

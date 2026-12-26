@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ACCOUNT_DELETION_DISCLOSURE_VERSION } from '../../lib/legalConsent'
 import { supabase } from '../../lib/supabase'
 import { signOut } from '../../lib/auth'
+import { clearSessionPhiStorage } from '../../lib/sessionPhiCleanup'
 import { useI18n } from '../../lib/i18n'
 import { Icon } from '../ui/Icon'
 
@@ -101,7 +102,8 @@ export function DeleteAccountModal({ isOpen, onClose }: DeleteAccountModalProps)
         return
       }
 
-      // 刪除成功後一律登出並清理 client-side session
+      // 刪除成功後先同步清掉本機 PHI／離線佇列，再呼叫 signOut()，確保即使 signOut 被替換或網路中斷也不留殘餘資料。
+      clearSessionPhiStorage()
       await signOut()
     } catch (err) {
       console.error('[delete account exception]', err)

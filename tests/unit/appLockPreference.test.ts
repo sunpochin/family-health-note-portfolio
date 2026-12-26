@@ -8,8 +8,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:tes
 import {
   DEFAULT_APP_LOCK_PREFERENCE,
   parseAppLockPreference,
+  readAppLockLocked,
   readAppLockPreference,
   readLastBackgroundAt,
+  saveAppLockLocked,
   saveAppLockPreference,
   saveLastBackgroundAt,
   shouldLockOnResume,
@@ -73,7 +75,10 @@ describe('app lock preference storage', () => {
     storageThrows = true
     expect(readAppLockPreference()).toEqual(DEFAULT_APP_LOCK_PREFERENCE)
     expect(readLastBackgroundAt()).toBeNull()
+    expect(readAppLockLocked()).toBe(true)
     expect(() => saveLastBackgroundAt(1)).not.toThrow()
+    expect(() => saveAppLockLocked(true)).not.toThrow()
+    expect(() => saveAppLockLocked(false)).not.toThrow()
   })
 
   test('save reports what was actually stored: a blocked write never reads as enabled', () => {
@@ -99,6 +104,21 @@ describe('app lock preference storage', () => {
     saveLastBackgroundAt(1_700_000_000_000)
     expect(readLastBackgroundAt()).toBe(1_700_000_000_000)
   })
+
+  test('persists the locked flag under the migrated key prefix and fails closed on corrupted values', () => {
+    expect(readAppLockLocked()).toBe(false)
+    saveAppLockLocked(true)
+    expect(store.get('family-health-note.app-lock.locked')).toBe('true')
+    expect(readAppLockLocked()).toBe(true)
+
+    saveAppLockLocked(false)
+    expect(store.has('family-health-note.app-lock.locked')).toBe(false)
+    expect(readAppLockLocked()).toBe(false)
+
+    // 非法或損毀字串必須 fail closed，不能被誤當成已解鎖。
+    store.set('family-health-note.app-lock.locked', 'corrupted')
+    expect(readAppLockLocked()).toBe(true)
+  })
 })
 
 describe('shouldLockOnResume', () => {
@@ -121,5 +141,11 @@ describe('shouldLockOnResume', () => {
   test('fails closed when the background time is unknown or the clock went backwards', () => {
     expect(shouldLockOnResume({ preference: on, backgroundedAt: null, now: 0 })).toBe(true)
     expect(shouldLockOnResume({ preference: on, backgroundedAt: 10 * MINUTE, now: 0 })).toBe(true)
+  })
+
+  test('stays locked when persistedLocked is true even if lastBackgroundAt is only 3 seconds ago', () => {
+    expect(shouldLockOnResume({ preference: on, backgroundedAt: 10_000, now: 13_000, persistedLocked: true })).toBe(true)
+    expect(shouldLockOnResume({ preference: { enabled: false, timeoutMinutes: 5 }, backgroundedAt: 10_000, now: 13_000, persistedLocked: true })).toBe(false)
+    expect(shouldLockOnResume({ preference: on, backgroundedAt: 10_000, now: 13_000, persistedLocked: false })).toBe(false)
   })
 })

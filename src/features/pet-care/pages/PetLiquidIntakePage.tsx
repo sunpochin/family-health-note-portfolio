@@ -3,7 +3,7 @@
 所在層：src/features/pet-care/pages；提供液體管理照護流程。
 主要關聯：DailyCarePage、PetLiquidIntakeRecord 與 Supabase pet_liquid_intake_records（每個病人每天只有一筆，UNIQUE patient_id+recorded_date）。
 */
-import { lazy, useEffect, useState } from 'react'
+import { lazy, useEffect, useRef, useState } from 'react'
 import { ModuleTrendSection } from '../../../components/daily-care/ModuleTrendSection'
 import { useI18n } from '../../../lib/i18n'
 import { supabase } from '../../../lib/supabase'
@@ -32,10 +32,29 @@ export function PetLiquidIntakePage({ patientId, userEmail }: {
   // 今天已有的那一筆紀錄；有值時代表送出要走 update，避免違反 UNIQUE(patient_id, recorded_date)。
   const [todayRecord, setTodayRecord] = useState<PetLiquidIntakeRecord | null>(null)
   const [status, setStatus] = useState<'loading' | 'idle' | 'saving' | 'ok' | 'err'>('loading')
+  const [loadError, setLoadError] = useState(false)
   const [message, setMessage] = useState('')
+  // 獨立追蹤世代與成功訊息計時器，避免換病人後前一位的在途儲存或 2 秒復原計時器覆寫新病人狀態。
+  const activePatientIdRef = useRef(patientId)
+  const patientEpochRef = useRef(0)
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  activePatientIdRef.current = patientId
+
+  const clearResetTimer = () => {
+    if (resetTimerRef.current !== null) {
+      clearTimeout(resetTimerRef.current)
+      resetTimerRef.current = null
+    }
+  }
 
   useEffect(() => {
     let cancelled = false
+    activePatientIdRef.current = patientId
+    clearResetTimer()
+    // 切換病人時立即清空舊紀錄與表單，避免讀取中或失敗時保留病人 A 的列 UUID 並誤導成正在編輯 B。
+    setLoadError(false)
+    setTodayRecord(null)
+    setFormData(EMPTY_FORM)
     setStatus('loading')
     setMessage('')
     if (isDemoMode()) {
@@ -45,7 +64,11 @@ export function PetLiquidIntakePage({ patientId, userEmail }: {
         ? { waterIntakeMl: record.water_intake_ml ?? '', urinationCount: record.urination_count ?? '', litterBoxUrineClumps: record.litter_box_urine_clumps ?? '' }
         : EMPTY_FORM)
       setStatus('idle')
-      return
+      return () => {
+        cancelled = true
+        patientEpochRef.current += 1
+        clearResetTimer()
+      }
     }
     void supabase.from('pet_liquid_intake_records')
       .select('*')
@@ -56,18 +79,27 @@ export function PetLiquidIntakePage({ patientId, userEmail }: {
         if (cancelled) return
         if (error) {
           console.error('[pet liquid intake load error]', error)
+          // 讀取失敗時明確保持空資料並停用儲存，避免照護者誤覆蓋或重複建立今日紀錄。
+          setTodayRecord(null)
+          setFormData(EMPTY_FORM)
+          setLoadError(true)
           setStatus('err')
           setMessage(text({ id: 'Tidak dapat memuat data.', zh: '暫時無法讀取資料。' ,en: 'Unable to load data right now.' }))
           return
         }
         const record = data as PetLiquidIntakeRecord | null
+        setLoadError(false)
         setTodayRecord(record)
         setFormData(record
           ? { waterIntakeMl: record.water_intake_ml ?? '', urinationCount: record.urination_count ?? '', litterBoxUrineClumps: record.litter_box_urine_clumps ?? '' }
           : EMPTY_FORM)
         setStatus('idle')
       })
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+      patientEpochRef.current += 1
+      clearResetTimer()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patientId])
 
@@ -77,7 +109,10 @@ export function PetLiquidIntakePage({ patientId, userEmail }: {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!userEmail) return
+    if (!userEmail || status === 'loading' || status === 'saving' || loadError) return
+    const requestPatientId = patientId
+    const requestEpoch = patientEpochRef.current
+    if (todayRecord?.patient_id && todayRecord.patient_id !== requestPatientId) return
 
     if (formData.waterIntakeMl === '' && formData.urinationCount === '' && formData.litterBoxUrineClumps === '') {
       // 至少輸入一項提示英文修正
@@ -85,11 +120,12 @@ export function PetLiquidIntakePage({ patientId, userEmail }: {
       return
     }
 
+    clearResetTimer()
     setStatus('saving')
     setMessage('')
 
     const payload = {
-      patient_id: patientId,
+      patient_id: requestPatientId,
       recorded_date: calendarDateKey(),
       water_intake_ml: formData.waterIntakeMl === '' ? null : formData.waterIntakeMl,
       urination_count: formData.urinationCount === '' ? null : formData.urinationCount,
@@ -103,16 +139,21 @@ export function PetLiquidIntakePage({ patientId, userEmail }: {
       setTodayRecord(record)
       setMessage(text({ id: 'Tersimpan.', zh: '已儲存。' ,en: "Saved." }))
       setStatus('ok')
-      setTimeout(() => setStatus('idle'), 2000)
+      resetTimerRef.current = setTimeout(() => {
+        resetTimerRef.current = null
+        if (patientEpochRef.current !== requestEpoch || activePatientIdRef.current !== requestPatientId) return
+        setStatus(current => current === 'ok' ? 'idle' : current)
+      }, 2000)
       return
     }
 
-    // 今天已有紀錄就更新同一筆，否則新增；靠 UNIQUE(patient_id, recorded_date) 避免同一天出現兩筆。
+    // 今天已有紀錄就更新同一筆，否則新增；更新條件補齊 patient_id，與 DB trigger 形成雙層防護（AGENTS.md § 3.5）。
     const request = todayRecord
-      ? supabase.from('pet_liquid_intake_records').update(payload).eq('id', todayRecord.id)
+      ? supabase.from('pet_liquid_intake_records').update(payload).eq('id', todayRecord.id).eq('patient_id', requestPatientId)
       : supabase.from('pet_liquid_intake_records').insert(payload)
 
     const { data, error } = await request.select('*').single()
+    if (patientEpochRef.current !== requestEpoch || activePatientIdRef.current !== requestPatientId) return
     if (error) {
       console.error('[pet liquid intake save error]', error)
       setMessage(text({ id: 'Tidak dapat menyimpan. Coba lagi.', zh: '暫時無法儲存，請再試一次。' ,en: "Could not save. Please try again." }))
@@ -122,7 +163,11 @@ export function PetLiquidIntakePage({ patientId, userEmail }: {
     setTodayRecord(data as PetLiquidIntakeRecord)
     setMessage(text({ id: 'Tersimpan.', zh: '已儲存。' ,en: "Saved." }))
     setStatus('ok')
-    setTimeout(() => setStatus('idle'), 2000)
+    resetTimerRef.current = setTimeout(() => {
+      resetTimerRef.current = null
+      if (patientEpochRef.current !== requestEpoch || activePatientIdRef.current !== requestPatientId) return
+      setStatus(current => current === 'ok' ? 'idle' : current)
+    }, 2000)
   }
 
   return (
@@ -191,7 +236,7 @@ export function PetLiquidIntakePage({ patientId, userEmail }: {
 
         <button
           type="submit"
-          disabled={status === 'saving' || status === 'loading'}
+          disabled={status === 'saving' || status === 'loading' || loadError}
           className="w-full rounded-xl bg-brand-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
         >
           {text({ id: 'Simpan', zh: '儲存' ,en: "Save" })}

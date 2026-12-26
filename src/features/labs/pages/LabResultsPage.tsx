@@ -15,6 +15,7 @@ import {
   canEditLabResult,
   createLabResult,
   deleteLabResult,
+  formatLabReferenceRange,
   isLabResultNotEditableError,
   labRangeStatus,
   listLabResults,
@@ -263,7 +264,7 @@ export function LabResultsPage({ patientId, userEmail }: {
                 <input type="number" step="any" value={form.referenceHigh} onChange={event => setForm(current => ({ ...current, referenceHigh: event.target.value }))} className="min-h-11 w-full rounded-xl border-2 border-control-border bg-white px-3 text-base font-semibold text-slate-900" />
               </label>
             </div>
-            <p className="text-xs font-medium text-slate-600">{text({ id: 'Kosongkan jika laporan tidak mencantumkan rentang referensi; hasilnya akan ditampilkan tanpa kategori.', zh: '若報告未附參考值可留空，此筆將只顯示數值、不做分類。', en: 'Leave blank if the report has no reference range; this entry will show only the value, uncategorized.' })}</p>
+            <p className="text-xs font-medium text-slate-600">{text({ id: 'Boleh isi satu sisi saja (mis. hanya batas bawah untuk eGFR atau batas atas untuk HbA1c); jika keduanya kosong, hanya nilai yang ditampilkan tanpa kategori.', zh: '可只填單邊（如 eGFR 僅填下限、HbA1c 僅填上限）；兩欄皆留空時只顯示數值、不做分類。', en: 'You may enter just one bound (e.g., lower only for eGFR, upper only for HbA1c); if both are blank, only the value is shown uncategorized.' })}</p>
 
             <label className="block">
               <span className="mb-1 block text-sm font-bold text-slate-800">{text({ id: 'Institusi (opsional)', zh: '檢驗機構（選填）', en: 'Institution (optional)' })}</span>
@@ -291,8 +292,10 @@ export function LabResultsPage({ patientId, userEmail }: {
           {patientResults.map(result => {
             const status = labRangeStatus(result)
             const meta = LAB_ITEM_META[result.item_code]
-            const rangeText = result.reference_low != null && result.reference_high != null
-              ? text({ id: `Rentang referensi ${result.reference_low.toFixed(meta.decimals)}–${result.reference_high.toFixed(meta.decimals)}`, zh: `參考值 ${result.reference_low.toFixed(meta.decimals)}–${result.reference_high.toFixed(meta.decimals)}`, en: `Reference range ${result.reference_low.toFixed(meta.decimals)}–${result.reference_high.toFixed(meta.decimals)}` })
+            // 共用 formatLabReferenceRange，避免僅有單邊參考值（eGFR ≥ 60、HbA1c ≤ 6.5）時誤顯示為「無參考值」。
+            const formattedRange = formatLabReferenceRange(result, meta.decimals)
+            const rangeText = formattedRange != null
+              ? text({ id: `Rentang referensi ${formattedRange}`, zh: `參考值 ${formattedRange}`, en: `Reference range ${formattedRange}` })
               : text({ id: 'Tidak ada rentang referensi', zh: '無參考值', en: 'No reference range' })
             const sampledDate = sampledDateKey(result.sampled_at)
             const description = `${text({ id: `Diambil ${sampledDate}`, zh: `採檢日 ${sampledDate}`, en: `Sampled ${sampledDate}` })} · ${rangeText}${result.institution ? ` · ${result.institution}` : ''}`

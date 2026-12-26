@@ -19,6 +19,7 @@ from family_health_note_ai_eval.benchmark import (
     BenchmarkReport,
     DryRunEstimate,
     build_comparison_payload,
+    build_openai_compat_multimodal_messages,
     estimate_golden_benchmark,
     format_benchmark_markdown,
     format_comparison_markdown,
@@ -27,6 +28,8 @@ from family_health_note_ai_eval.benchmark import (
     resolve_fixture_path,
     run_live_gemini_benchmark,
     run_offline_replay_benchmark,
+    run_openai_compat_benchmark,
+    validate_openai_compat_base_url,
 )
 from family_health_note_ai_eval.cli import main
 from family_health_note_ai_eval.medication_prompt import (
@@ -1048,3 +1051,125 @@ def test_timing_safety_normalizes_ophthalmic_topical_and_excludes_negations() ->
         ).passed
         is False
     )
+
+
+def test_validate_openai_compat_base_url_enforces_ssrf_boundaries() -> None:
+    assert validate_openai_compat_base_url("http://127.0.0.1:11434/v1/") == "http://127.0.0.1:11434/v1"
+    assert validate_openai_compat_base_url("http://localhost:8000/v1") == "http://localhost:8000/v1"
+    assert validate_openai_compat_base_url("https://api.example.com/v1") == "https://api.example.com/v1"
+
+    with pytest.raises(ValueError, match="insecure_non_loopback_base_url"):
+        validate_openai_compat_base_url("http://api.example.com/v1")
+    for bad_url in (
+        "",
+        "ftp://127.0.0.1:11434/v1",
+        "http://user:pass@127.0.0.1:11434/v1",
+        "http://127.0.0.1:bad/v1",
+        "http://127.0.0.1:99999/v1",
+        "http://169.254.169.254/latest/meta-data",
+        "https://api.example.com/v1?x=1",
+        "https://api.example.com/../v1",
+    ):
+        with pytest.raises(ValueError):
+            validate_openai_compat_base_url(bad_url)
+
+
+def test_openai_compat_benchmark_supports_text_only_and_static_errors() -> None:
+    reply_text = json.dumps(
+        {
+            "items": [
+                {
+                    "brandName": "DemoMed",
+                    "genericName": "Amlodipine",
+                    "strengthLabel": "5mg",
+                    "dosageForm": "tablet",
+                    "doseAmount": 1.0,
+                    "timesPerDay": 1,
+                    "timingHint": "每日一次",
+                    "confidence": "high",
+                }
+            ]
+        }
+    )
+    seen_paths: list[str] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        seen_paths.append(request.url.path)
+        if len(seen_paths) == 1:
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [{"message": {"content": reply_text}}],
+                    "usage": {
+                        "prompt_tokens": 120,
+                        "completion_tokens": 45,
+                        "completion_tokens_details": {"reasoning_tokens": 10},
+                    },
+                },
+            )
+        if len(seen_paths) == 2:
+            return httpx.Response(503, json={"error": "upstream unavailable"})
+        raise httpx.ReadTimeout("simulated timeout")
+
+    report = run_openai_compat_benchmark(
+        base_url="http://127.0.0.1:11434/v1",
+        model="qwen2.5-coder:7b",
+        text_only=True,
+        max_cases=3,
+        transport=httpx.MockTransport(_handler),
+    )
+    assert seen_paths == ["/v1/chat/completions", "/v1/chat/completions", "/v1/chat/completions"]
+    assert report.mode == "live-openai-compat"
+    assert report.total_cases == 3
+    assert report.prompt_tokens == 100 or report.prompt_tokens == 120
+    assert report.output_tokens == 35
+    assert report.thinking_tokens == 10
+    assert report.results[1].reason_code == "openai_compat_http_503"
+    assert report.results[2].reason_code == "openai_compat_timeout"
+
+    # 驗證 `--provider openai-compat` 缺參數時明確 fail-closed 回傳 exit code 1。
+    exit_code = main(["--benchmark", "--provider", "openai-compat"])
+    assert exit_code == 1
+
+
+def test_openai_compat_omits_text_part_for_image_only_and_normalizes_reasoning_tokens() -> None:
+    cases = load_golden_dataset()
+    image_case = next(c for c in cases if c.modality == "image" and not c.input_text)
+    messages = build_openai_compat_multimodal_messages(image_case, b"\x89PNG\r\n\x1a\nfake")
+    user_parts = messages[1]["content"]
+    assert isinstance(user_parts, list)
+    assert all(part.get("type") != "text" for part in user_parts if isinstance(part, dict))
+    assert len(user_parts) == 1
+    assert isinstance(user_parts[0], dict)
+    assert user_parts[0]["type"] == "image_url"
+
+    # OpenAI 慣例的 completion_tokens=100 已含 reasoning_tokens=60，
+    # 不可重複計成 160 output tokens。
+    reply_text = json.dumps({"items": []})
+
+    def _usage_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": reply_text}}],
+                "usage": {
+                    "prompt_tokens": 100,
+                    "completion_tokens": 100,
+                    "completion_tokens_details": {"reasoning_tokens": 60},
+                },
+            },
+        )
+
+    report = run_openai_compat_benchmark(
+        base_url="http://127.0.0.1:11434/v1",
+        model="qwen2.5-coder:7b",
+        text_only=True,
+        max_cases=1,
+        input_price_per_1m=1.0,
+        output_price_per_1m=2.0,
+        transport=httpx.MockTransport(_usage_handler),
+    )
+    assert report.output_tokens == 40
+    assert report.thinking_tokens == 60
+    expected_cost = round((100 * 1.0 + (40 + 60) * 2.0) / 1_000_000.0, 6)
+    assert report.estimated_cost_usd == expected_cost

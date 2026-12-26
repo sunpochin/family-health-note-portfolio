@@ -4,7 +4,7 @@
 主要關聯：components 與 hooks 讀寫檢驗報告數值時使用。
 */
 // 白名單檢驗值（issue #687，S4）：item_code／unit 綁定與 CHECK 見對應 migration；
-// reference_low/high 是「這筆報告自己的參考值」，不是全域醫療門檻，缺值時代表無法分類，不代表正常。
+// reference_low/high 是「這筆報告自己的參考值」，不是全域醫療門檻；兩端皆缺時代表無法分類，僅填單邊則依該側界線判讀。
 export type LabItemCode = 'K' | 'NA' | 'CR' | 'EGFR' | 'HBA1C' | 'GLU' | 'HB'
 export type LabResultSource = 'manual' | 'nhi_import'
 

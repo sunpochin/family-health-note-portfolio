@@ -161,6 +161,14 @@ describe('pre-visit brief phrasing — every rule stays within the wording contr
     assertPhrasing(item)
   })
 
+  test('R5 one-sided reference ranges pass trilingual phrasing contract', () => {
+    const egfrLow = labResult({ id: 'egfr-low', item_code: 'EGFR', value: 22, unit: 'mL/min/1.73m2', reference_low: 60, reference_high: null })
+    const hba1cHigh = labResult({ id: 'hba1c-high', item_code: 'HBA1C', value: 10.5, unit: '%', reference_low: null, reference_high: 6.5 })
+    const items = buildPreVisitBrief(fullCoverageRecords(), [], WINDOW, opts({ labResults: [egfrLow, hba1cHigh] }))
+    expect(items).toHaveLength(2)
+    items.forEach(assertPhrasing)
+  })
+
   // 證據並列句是另外寫的一句中性事實句（刻意不重用 R1 的 TRAJECTORY_DIRECTION_LABELS，見
   // src/lib/preVisitBrief.ts 的說明），必須單獨測過措辭契約，不能只靠上面沒有證據的分支帶過。
   test('R5 lab result out of range, with nearby related-medication evidence juxtaposed', () => {

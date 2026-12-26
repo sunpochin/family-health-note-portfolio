@@ -45,6 +45,9 @@ describe('reading presentation (no re-evaluation, every rule shown)', () => {
     expect(readingTone({ level: 'normal', ruleKeys: ['on_target'], pulseWarning: false })).toBe('on-target')
     expect(readingTone({ level: 'warning', ruleKeys: ['off_target', 'observasi'], pulseWarning: false })).toBe('warning')
     expect(readingTone({ level: 'danger-low', ruleKeys: ['danger_low'], pulseWarning: false })).toBe('danger-low')
+    // 低血壓＋心搏過速（如 94/55, HR 128）：標籤仍明確保留「偏低」規則，tone 走 pulse-warning 而非偏高的 warning。
+    expect(readingRuleLabels(['warning_low'])[0].zh).toContain('偏低')
+    expect(readingTone({ level: 'warning', ruleKeys: ['warning_low'], pulseWarning: true })).toBe('pulse-warning')
   })
 
   test('R5 wording is byte-identical to the printed report for configured and unconfigured standards', () => {

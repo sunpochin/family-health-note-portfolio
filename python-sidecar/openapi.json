@@ -404,6 +404,16 @@
             "title": "Clinical Guardrail Violations Blocked",
             "type": "integer"
           },
+          "extractor_mode": {
+            "default": "deterministic",
+            "enum": [
+              "deterministic",
+              "openai_compat",
+              "openai_compat_fallback"
+            ],
+            "title": "Extractor Mode",
+            "type": "string"
+          },
           "human_review_required": {
             "const": true,
             "title": "Human Review Required",

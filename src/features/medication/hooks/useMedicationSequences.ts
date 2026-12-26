@@ -5,7 +5,7 @@
 */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushPendingSequenceUses, readMedicationSequences, SEQUENCE_CHANGED_EVENT } from '../../../lib/medication/medicationSequenceStore'
-import { clearPendingSequenceUse, pendingSequenceUses, projectPendingSequenceUses, sequenceUseEvidence } from '../../../lib/medication/medicationSequencePending'
+import { clearPendingSequenceUse, HOLD_STEP_RECORDED_ELSEWHERE, markSequenceUseForReview, pendingSequenceUses, projectPendingSequenceUses, sequenceUseEvidence, shouldClearPendingSequenceUse, shouldReviewHoldRequiredSequenceUse } from '../../../lib/medication/medicationSequencePending'
 import type { SequenceState } from '../../../lib/medication/medicationSequence'
 
 export function useMedicationSequences(patientId: string, owner: string) {
@@ -26,7 +26,9 @@ export function useMedicationSequences(patientId: string, owner: string) {
       const server = Date.parse(data.server_now)
       if (!Number.isFinite(server)) throw new Error('sequence_invalid_time')
       for (const pending of pendingSequenceUses(owner, patientId)) {
-        if (data.runs.some(run => run.uses.some(use => use.source_id === pending.request_id))) clearPendingSequenceUse(pending)
+        if (shouldClearPendingSequenceUse(pending, data.runs)) clearPendingSequenceUse(pending)
+        // 步驟被其他紀錄填入時無法證明是同一次使用，轉 review 保留證據並提示核對，避免靜默抹除或重複給藥。
+        else if (shouldReviewHoldRequiredSequenceUse(pending, data.runs)) markSequenceUseForReview(pending, HOLD_STEP_RECORDED_ELSEWHERE)
       }
       setResult({ key, data, server, received: performance.now() })
       setFailure(null)
@@ -67,7 +69,10 @@ export function useMedicationSequences(patientId: string, owner: string) {
   let storageError = false
   try { evidence = sequenceUseEvidence(owner, patientId); pending = evidence.filter(item => item.status !== 'resolved') } catch { storageError = true }
   const data = visible ? { ...visible.data, runs: projectPendingSequenceUses(visible.data.runs, pending) } : null
-  return { data, evidence, error: failure?.key === key || storageError, pendingCount: pending.length,
+  // hold_required 不會背景自動重試，需與一般待同步／review 筆數分開提示，避免訊息誤導照護者等待連線補送。
+  const holdRequiredCount = pending.filter(item => item.status === 'hold_required').length
+  const pendingCount = pending.length - holdRequiredCount
+  return { data, evidence, error: failure?.key === key || storageError, pendingCount, holdRequiredCount,
     loading: !visible && failure?.key !== key, now: trusted ? visible.server + Math.max(0, clock - visible.received) : NaN,
     trusted, refresh }
 }

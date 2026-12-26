@@ -21,8 +21,11 @@ import {
 } from '../../../lib/medication/medicationAppearanceOverrides'
 import type { PatientMedicationAppearanceOverride } from '../../../types/database'
 import type { LocalizedText } from '../../../lib/i18n'
+import { isPatientMedicationAppearancePhotoPath } from '../../../lib/medication/medicationAppearancePhotos'
 
 export interface MedicationAppearanceOverridePanelState {
+  // 供覆蓋面板上傳照片時綁定 patients/<patient_id>/ 路徑，避免透過既有 props 以外再多開一層傳遞。
+  patientId: string
   loading: boolean
   // 查範圍（medication_catalog_usage）或查既有覆蓋列失敗時設定；跟 status（送出結果訊息）分開，
   // 因為讀取失敗時表單只是空白初始值，絕不能讓照護者以為「目前顯示的就是這顆藥現在的樣子」再送出，
@@ -131,6 +134,16 @@ export function useMedicationAppearanceOverride(
     // loadError 未清除代表表單目前是空白初始值或上一顆藥殘留的狀態，不是這顆藥真正的現況；
     // 擋在這裡而不是只靠畫面停用按鈕，避免有呼叫端繞過 UI 直接呼叫這個函式。
     if (!enabled || !medication || loadError || !scope.active || !scope.ready || scope.busy) return false
+    const trimmedPhotoUrl = photoUrl.trim() || null
+    // 病人專屬路徑必須屬於目前 patientId；在進資料層前先擋下跨病人或巢狀異常路徑（DB CHECK 亦會雙重把關）。
+    if (trimmedPhotoUrl?.startsWith('patients/') && !isPatientMedicationAppearancePhotoPath(trimmedPhotoUrl, patientId)) {
+      setStatus({
+        id: 'Jalur foto tidak sesuai dengan pasien ini. Silakan unggah ulang foto.',
+        zh: '照片路徑不屬於目前病人，請重新上傳照片。',
+        en: 'The photo path does not belong to this patient. Please upload the photo again.',
+      })
+      return false
+    }
     scope.busy = true
     setSaving(true)
     setStatus(null)
@@ -139,7 +152,7 @@ export function useMedicationAppearanceOverride(
       const saved = await savePatientMedicationAppearanceOverride({
         patientId, medicationId: medication.id,
         appearanceColor: color || null, appearanceShape: shape || null,
-        appearancePhotoUrl: photoUrl.trim() || null, appearanceNote: note.trim() || null,
+        appearancePhotoUrl: trimmedPhotoUrl, appearanceNote: note.trim() || null,
       })
       if (!scope.active) return false
       written = true
@@ -196,5 +209,5 @@ export function useMedicationAppearanceOverride(
     }
   }
 
-  return { loading, loadError, scenario, existingOverride, color, shape, photoUrl, note, setColor, setShape, setPhotoUrl, setNote, saving, status, save, restoreShared }
+  return { patientId, loading, loadError, scenario, existingOverride, color, shape, photoUrl, note, setColor, setShape, setPhotoUrl, setNote, saving, status, save, restoreShared }
 }

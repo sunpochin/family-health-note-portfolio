@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'bun:test'
 import dayjs from 'dayjs'
 import { buildGptReportText, buildRecordCsv, buildRecordReportModel } from '../../src/lib/recordReport'
-import { GENERAL_ADULT_RESOLVER } from '../../src/lib/bpStandards'
+import { GENERAL_ADULT_RESOLVER, makeBpStandardResolver } from '../../src/lib/bpStandards'
 import type { BpRecord, MedicationCatalog } from '../../src/types/database'
 import type { DueReminderTrajectoryEvent, MedicationChangeTrajectoryEvent, TimelineTrajectoryEvent } from '../../src/lib/medicalTrajectory'
 import type { PreVisitBriefItem } from '../../src/lib/preVisitBrief'
@@ -111,6 +111,32 @@ describe('record exports', () => {
     expect(text).toContain('資料限制')
     expect(text).toContain('不要診斷，也不要建議自行調藥')
     expect(text.indexOf('2026-07-14 23:30:00')).toBeLessThan(text.indexOf('2026-07-15 00:30:00'))
+  })
+
+  test('counts off-target and below-target readings in GPT report summary for individualized standards', () => {
+    const postOpResolver = makeBpStandardResolver([{
+      id: 'i-post-op',
+      templateKey: 'post_op_strict',
+      customBounds: null,
+      prescribedNote: null,
+      effectiveFrom: '2026-01-01T00:00:00.000Z',
+      effectiveTo: null,
+    }])
+    const individualRecords = [
+      ...Array.from({ length: 10 }, (_, idx) =>
+        record(`high-${idx}`, { systolic: 126, diastolic: 72, pulse: 72, measured_at: `2026-07-14T0${idx % 9}:00:00.000Z` }),
+      ),
+      ...Array.from({ length: 5 }, (_, idx) =>
+        record(`low-${idx}`, { systolic: 104, diastolic: 70, pulse: 70, measured_at: `2026-07-14T1${idx}:00:00.000Z` }),
+      ),
+    ]
+    const text = buildGptReportText(individualRecords, {
+      selectedDays: 7,
+      generatedAt: dayjs('2026-07-15T02:00:00+08:00'),
+      standardResolver: postOpResolver,
+    })
+
+    expect(text).toContain('System-flagged records / 系統標記: high BP 10; low BP 5; pulse >120 0; unique records 15')
   })
 
   test('omitting the trajectory argument leaves the GPT packet byte-identical', () => {

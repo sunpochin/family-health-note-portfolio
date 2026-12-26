@@ -31,6 +31,8 @@
 2. **FastAPI 語音草稿 Sidecar ↔ 前端 TypeScript 型別（`python-sidecar`）**：
    - [`python-sidecar/`](../../python-sidecar/README.md) 是無狀態 `FastAPI + Pydantic v2` 服務：零資料庫寫入權限（不含 Supabase client / service role）、音檔僅在記憶體處理（`≤ 10 MB`）、所有回應強制帶 `readonly human_review_required: true`。
    - [`test_openapi_parity.py`](../../python-sidecar/tests/test_openapi_parity.py) 在 CI 驗證 FastAPI 即時 OpenAPI Schema 與 [`src/lib/ai/voiceSidecarTypes.ts`](../../src/lib/ai/voiceSidecarTypes.ts) 逐字同步。
+3. **公開零個資藥典檢索前 PII 遮蔽 ↔ Python Hybrid RRF 基準（`redactDrugSearchQueryPii.ts`）**：
+   - [`redactDrugSearchQueryPii.ts`](../../src/lib/medication/redactDrugSearchQueryPii.ts) 在藥品搜尋送出前以零相依純函式移除已知顯示姓名、身分證／居留證（含官方 Modulo-10 加權驗證與台灣 10 碼健保藥碼防誤殺）、台印電話與信箱並限制 80 字上限，由 [`test_source_parity.py`](../../ai-eval/tests/test_source_parity.py) 與 [`public_drug_catalog_benchmark.py`](../../ai-eval/src/family_health_note_ai_eval/public_drug_catalog_benchmark.py) 鎖定跨語言一致性與 Recall/MRR/RRF 指標。
 
 ## 3. 真實除錯與成本守門案例
 

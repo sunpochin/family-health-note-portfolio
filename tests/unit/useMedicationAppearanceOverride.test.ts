@@ -205,3 +205,42 @@ describe('useMedicationAppearanceOverride 存檔／還原後通知父層重抓�
     expect(changedCount).toBe(1)
   })
 })
+
+describe('useMedicationAppearanceOverride 病人專屬照片路徑邊界（P0-6）', () => {
+  const PATIENT_A = '11111111-1111-4111-8111-111111111111'
+  const PATIENT_B = '22222222-2222-4222-8222-222222222222'
+
+  test('回傳 patientId 供面板上傳綁定，並允許自己的 3 段路徑或舊版 photos/ 路徑', async () => {
+    const hook = renderHook(() => useMedicationAppearanceOverride(PATIENT_A, medication, true))
+    await flush()
+    expect(hook.current.patientId).toBe(PATIENT_A)
+
+    await hook.act(() => { hook.current.setPhotoUrl(`patients/${PATIENT_A}/override-1.webp`) })
+    let ownSaved = false
+    await hook.act(() => { void hook.current.save().then(result => { ownSaved = result }) })
+    await flush()
+    expect(ownSaved).toBe(true)
+
+    await hook.act(() => { hook.current.setPhotoUrl('photos/legacy-override.webp') })
+    let legacySaved = false
+    await hook.act(() => { void hook.current.save().then(result => { legacySaved = result }) })
+    await flush()
+    expect(legacySaved).toBe(true)
+  })
+
+  test('拒絕跨病人或巢狀異常 patients/ 路徑且不呼叫 Supabase', async () => {
+    const hook = renderHook(() => useMedicationAppearanceOverride(PATIENT_A, medication, true))
+    await flush()
+    calls.length = 0
+
+    for (const invalidPath of [`patients/${PATIENT_B}/other.webp`, `patients/${PATIENT_A}/nested/file.webp`]) {
+      await hook.act(() => { hook.current.setPhotoUrl(invalidPath) })
+      let saved: boolean | undefined
+      await hook.act(() => { void hook.current.save().then(result => { saved = result }) })
+      await flush()
+      expect(saved).toBe(false)
+      expect(hook.current.status?.zh).toContain('不屬於目前病人')
+    }
+    expect(calls).toEqual([])
+  })
+})

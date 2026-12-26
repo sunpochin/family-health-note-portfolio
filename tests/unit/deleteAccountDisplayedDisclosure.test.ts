@@ -36,28 +36,55 @@ beforeEach(() => { calls = []; signOutCount = 0; rpcError = null })
 
 describe.each(['zh', 'id', 'en'] as const)('displayed deletion disclosure (%s)', locale => {
   test('only confirmed deletion sends the visible version and a rejected request cannot sign out', async () => {
-    const view = renderHook(() => DeleteAccountModal({ isOpen: true, onClose() {} }), { defaultContext: { locale, setLocale: () => {} } })
-    expect(textContent(view.current)).toContain({
-      zh: `刪除告知版本：${ACCOUNT_DELETION_DISCLOSURE_VERSION}`,
-      id: `Versi pemberitahuan penghapusan: ${ACCOUNT_DELETION_DISCLOSURE_VERSION}`,
-      en: `Deletion notice version: ${ACCOUNT_DELETION_DISCLOSURE_VERSION}`,
-    }[locale])
-    const submit = () => fire(findAll(view.current, node => node.type === 'form')[0], 'onSubmit', { preventDefault() {} })
-    const input = () => findAll(view.current, node => node.type === 'input')[0]
-    await submit()
-    view.act(() => fire(input(), 'onChange', { target: { value: 'not-confirmed' } }))
-    await submit()
-    expect(calls).toHaveLength(0)
-    view.act(() => fire(input(), 'onChange', { target: { value: 'DELETE' } }))
-    rpcError = new Error('account_deletion_disclosure_required')
-    await submit()
-    expect(calls).toEqual([{ name: 'delete_user_account', args: { p_displayed_disclosure_version: ACCOUNT_DELETION_DISCLOSURE_VERSION } }])
-    expect(signOutCount).toBe(0)
-    expect(findAll(view.current, node => node.props.role === 'alert')).toHaveLength(1)
-    rpcError = null
-    await submit()
-    expect(signOutCount).toBe(1)
-    expect(calls.at(-1)?.args).toEqual({ p_displayed_disclosure_version: ACCOUNT_DELETION_DISCLOSURE_VERSION })
-    view.unmount()
+    const localMap = new Map<string, string>([
+      ['family-health-note.bp-records-patient-p1-user-u1-7', '{"value":[]}'],
+      ['family-health-note.pending-blood-pressure.v1-patient-p1-a@example.com', '[]'],
+      ['family-health-note.app-lock', '{"enabled":true,"timeoutMinutes":5}'],
+      ['bp-tracker.locale', locale],
+    ])
+    const prevLocal = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        get length() { return localMap.size },
+        key: (i: number) => [...localMap.keys()][i] ?? null,
+        getItem: (k: string) => localMap.get(k) ?? null,
+        setItem: (k: string, v: string) => { localMap.set(k, v) },
+        removeItem: (k: string) => { localMap.delete(k) },
+      },
+    })
+    try {
+      const view = renderHook(() => DeleteAccountModal({ isOpen: true, onClose() {} }), { defaultContext: { locale, setLocale: () => {} } })
+      expect(textContent(view.current)).toContain({
+        zh: `刪除告知版本：${ACCOUNT_DELETION_DISCLOSURE_VERSION}`,
+        id: `Versi pemberitahuan penghapusan: ${ACCOUNT_DELETION_DISCLOSURE_VERSION}`,
+        en: `Deletion notice version: ${ACCOUNT_DELETION_DISCLOSURE_VERSION}`,
+      }[locale])
+      const submit = () => fire(findAll(view.current, node => node.type === 'form')[0], 'onSubmit', { preventDefault() {} })
+      const input = () => findAll(view.current, node => node.type === 'input')[0]
+      await submit()
+      view.act(() => fire(input(), 'onChange', { target: { value: 'not-confirmed' } }))
+      await submit()
+      expect(calls).toHaveLength(0)
+      view.act(() => fire(input(), 'onChange', { target: { value: 'DELETE' } }))
+      rpcError = new Error('account_deletion_disclosure_required')
+      await submit()
+      expect(calls).toEqual([{ name: 'delete_user_account', args: { p_displayed_disclosure_version: ACCOUNT_DELETION_DISCLOSURE_VERSION } }])
+      expect(signOutCount).toBe(0)
+      expect(localMap.has('family-health-note.bp-records-patient-p1-user-u1-7')).toBe(true)
+      expect(findAll(view.current, node => node.props.role === 'alert')).toHaveLength(1)
+      rpcError = null
+      await submit()
+      expect(signOutCount).toBe(1)
+      expect(calls.at(-1)?.args).toEqual({ p_displayed_disclosure_version: ACCOUNT_DELETION_DISCLOSURE_VERSION })
+      expect(localMap.has('family-health-note.bp-records-patient-p1-user-u1-7')).toBe(false)
+      expect(localMap.has('family-health-note.pending-blood-pressure.v1-patient-p1-a@example.com')).toBe(false)
+      expect(localMap.get('family-health-note.app-lock')).toBe('{"enabled":true,"timeoutMinutes":5}')
+      expect(localMap.get('bp-tracker.locale')).toBe(locale)
+      view.unmount()
+    } finally {
+      if (prevLocal) Object.defineProperty(globalThis, 'localStorage', prevLocal)
+      else Reflect.deleteProperty(globalThis, 'localStorage')
+    }
   })
 })

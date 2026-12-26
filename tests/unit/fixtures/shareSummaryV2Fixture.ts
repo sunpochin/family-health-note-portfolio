@@ -22,7 +22,8 @@ export const shareSummaryV2Fixture = {
       avgSystolic: 111.3, avgDiastolic: 68.7, avgPulse: 97.5,
       morningAvg: { systolic: 128, diastolic: 82 }, eveningAvg: { systolic: 103, diastolic: 62 },
       nightLowCount: 1,
-      levelCounts: { normal: 0, warning: 2, danger: 0, 'warning-low': 0, 'danger-low': 1, 'off-target': 0, 'below-target': 0 },
+      // 第 2 筆（118/76, HR 125）的純血壓等級為 normal，levelCounts 依 bpLevel 統計（不把純心跳警示誤算成 warning）。
+      levelCounts: { normal: 1, warning: 1, danger: 0, 'warning-low': 0, 'danger-low': 1, 'off-target': 0, 'below-target': 0 },
     },
     standardsUsed: [
       { templateKey: 'post_op_strict', customBounds: null, effectiveFrom: '2026-09-05T00:00:00.000Z', effectiveTo: '2026-09-19T00:00:00.000Z', configured: true },

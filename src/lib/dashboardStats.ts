@@ -78,6 +78,27 @@ const emptyAlertCounts = (): Record<AlertLevel, number> => ({
   'below-target': 0,
 })
 
+// 偏高／偏低方向統計共用的唯一等級清單：個別化血壓標準會產生 off-target／below-target，
+// 集中定義後可避免統計卡、結構化報告、GPT 摘要與 AI Context 各寫一份加總而漏算（顯示 0 次或總數矛盾）。
+// 注意：careAnomalySignals.detectBpHighStreakSignal 為了避免警報疲乏刻意排除 off-target，因此不要直接套用高壓清單。
+const HIGH_BP_ALERT_LEVELS = ['warning', 'danger', 'off-target'] as const satisfies readonly AlertLevel[]
+const LOW_BP_ALERT_LEVELS = ['warning-low', 'danger-low', 'below-target'] as const satisfies readonly AlertLevel[]
+
+/** 判斷血壓等級是否屬於偏低方向（含個別化標準的 below-target）。 */
+export function isLowBpAlertLevel(level: AlertLevel): boolean {
+  return (LOW_BP_ALERT_LEVELS as readonly AlertLevel[]).includes(level)
+}
+
+/** 累計偏高方向血壓筆數（warning、danger、off-target）。 */
+export function countHighBpAlerts(alertCounts: Record<AlertLevel, number>): number {
+  return HIGH_BP_ALERT_LEVELS.reduce((sum, level) => sum + alertCounts[level], 0)
+}
+
+/** 累計偏低方向血壓筆數（warning-low、danger-low、below-target）。 */
+export function countLowBpAlerts(alertCounts: Record<AlertLevel, number>): number {
+  return LOW_BP_ALERT_LEVELS.reduce((sum, level) => sum + alertCounts[level], 0)
+}
+
 const emptySessionCounts = (): Record<Session, number> => ({
   pagi: 0,
   siang: 0,
@@ -120,9 +141,10 @@ export function summarizeBpRecords(records: BpRecord[], resolver: BpStandardReso
     if (reading.pulseWarning) pulseWarningCount += 1
     sessionCounts[session] += 1
 
+    // 晚間低於目標（below-target）對高齡寬鬆與術後控壓對象同樣具跌倒與調整參考價值，須與 warning-low／danger-low 一併計入夜間偏低。
     if (
       (session === 'malam1' || session === 'malam2' || session === 'malam3') &&
-      (bpLevel === 'warning-low' || bpLevel === 'danger-low')
+      isLowBpAlertLevel(bpLevel)
     ) {
       nightLowCount += 1
     }

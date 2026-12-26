@@ -46,6 +46,12 @@ MAX_TIMES_PER_DAY: int = 10
 MAX_FREEFORM_LENGTH: int = 120
 MAX_DRAFT_ITEMS: int = 20
 
+# 為什麼放在 contracts.py 而不是離線 POC（bp_lcd_vision_poc.py）：
+# ADR-014 決策三的 28 照護日個人血壓基準最少 14 筆門檻需要被 test_source_parity.py 跨語言鎖死，
+# 而 bp_lcd_vision_poc.py 會被公開作品集 allowlist 排除；放在公開契約模組
+# 才能讓私有庫與公開快照同時通過 ruff／pytest。
+MIN_BASELINE_SAMPLES_28D: int = 14
+
 _WHITESPACE_RE = re.compile(r"\s+")
 
 

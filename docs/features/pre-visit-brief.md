@@ -29,7 +29,7 @@ issue #686 的規劃文件是 [`docs/product/clinical-care-ops.md`](../product/c
 
 | 規則 | Priority | 觸發條件 | 資料來源 |
 | --- | --- | --- | --- |
-| R5 | 1 | 檢驗值的 `labRangeStatus` 為 `below`／`above`（只用該筆報告自己的參考範圍；缺值為 `unknown`，不分類、不產生項目） | `opts.labResults`（S4，見 [`lab-results.md`](./lab-results.md)）；證據並列另讀 `events` 的調藥 |
+| R5 | 1 | 檢驗值的 `labRangeStatus` 為 `below`／`above`（只用該筆報告自己的參考範圍；支援單邊 `≥ low`／`≤ high`，僅兩端皆缺才為 `unknown`，不分類、不產生項目） | `opts.labResults`（S4，見 [`lab-results.md`](./lab-results.md)）；證據並列另讀 `events` 的調藥 |
 | R1 | 2 | `blood_pressure`／`diuretic` 群的調藥事件，比對前 7 天 vs 調藥後至視窗末的血壓平均 | `events`（S1 的 `TrajectoryEvent[]`）＋ `opts.baselineRecords`（S1 擴寬視窗血壓） |
 | R2 | 3 | `medication_refill` 提醒，`status === 'active'` 且已逾期 | `opts.dueReminders`（未過濾的原始清單） |
 | R3 | 3 | `follow_up_visit`／`blood_draw` 提醒，`status === 'active'` 且已逾期 | 同上 |
@@ -140,9 +140,7 @@ terjadwal／Scheduled reminders」小節，各附一句來源說明。「照護�
 - Grounded JSON 脈絡（`src/lib/groundedAiContext.ts`）：`ReportExportActions.tsx` 另提供「複製 JSON」（`buildGroundedAiContextJson`），輸出 `grounded-care-context.v1` schema，將總覽、逐筆血壓、醫療軌跡與就診前規則摘要對應為確定性 `factId`（`BP-SUMMARY`、`BP-N`、`TRAJ-N`、`BRIEF-<ruleId>-N`），明列 `unavailableSources` 與 `guardrails`（直接引用 `PRE_VISIT_FORBIDDEN_PHRASES`、`nonDiagnosticOnly: true`、`citationRequired: true`），且不含顯示姓名、`patientId` 或就診院所（ADR-009）。此為純前端確定性組裝，不發起任何外部 LLM 請求。
 - 邊界情境：無血壓紀錄仍顯示軌跡、R1 只有觀察、R6 觸發；`/demo` 走既有 demo 路徑（`getFallbackDemoCareTimeline`），提醒與檢驗值來源回報
   `not_applicable`；封存病人頁是同一個唯讀面板；日期分桶一律走台北照護日（`eventReviewWindow`／`summarizeEventReviewDays`）。
-- **⚠️ 已知問題（[#1027](https://github.com/sunpochin/family-health-note/issues/1027)）：切換病人時不保證無殘留。** `usePreVisitSources` 用 `useLatestRequest` 丟棄遲到的舊回應，
-  但在新資料回來前**不會清空**上一位病人的 `events`／`dueReminders`／`labResults`，`BloodPressureReportPanel` 也沒用它的 `loading`、掛載處沒有 `key={patientId}`；
-  因此新病人的血壓先回來時，軌跡與摘要可能短暫顯示上一位的內容（違反 AGENTS.md § 3.5）。修復前，staging 驗證的「切換病人無殘留」這項預期會失敗。
+- **切換病人隔離（修復 [#1027](https://github.com/sunpochin/family-health-note/issues/1027) 殘留路徑）：** `usePreVisitSources` 將回傳狀態綁定 `{ patientId, selectedDays }`，切換對象或天數的當下同步回傳 `patientId: null`、空陣列、`loading: true`，並過濾基線血壓紀錄的 `patient_id` 與補齊整批例外 `.catch()`。`BloodPressureReportPanel` 以 `key={props.patientId}` 重掛內容子樹、將用藥歷史／目前藥單綁定 `patientId` 並補 `.catch()` 與 `useLatestRequest()` 防競態，同時等血壓、判讀標準、`preVisitSources` 與兩份用藥查詢全部對齊目前 `patientId` 且非 loading 才渲染圖表／報告／匯出（任一讀取失敗或血壓對象不一致時顯示可重試警示並停用匯出）。
 
 ## 離線與來源不可用時的行為
 
@@ -158,5 +156,5 @@ R1，`dueReminders` 不可用時跳過 R2／R3，`timelineEntries` 不可用時�
 - `bun test tests/unit/preVisitBrief.test.ts tests/unit/preVisitBriefPhrasing.test.ts tests/unit/preVisitBriefSectionRender.test.ts tests/unit/i18n.test.ts`
 - `bun run lint`、`bun run build`、`npx tsc --noEmit`
 - staging 人工驗證：用測試病人（不用真名）重現「調藥後量測對照、逾期提醒、醫師指示回顧」情境，確認
-  列印預覽、GPT 複製文字都出現「就診前摘要」段落、切換病人無殘留（目前有已知問題 [#1027](https://github.com/sunpochin/family-health-note/issues/1027)，修復前此項預期失敗）、devtools 離線時顯示「無法讀取」、
+  列印預覽、GPT 複製文字都出現「就診前摘要」段落、切換病人無殘留（已有單元／render 測試覆蓋，staging 實機可一併複驗）、devtools 離線時顯示「無法讀取」、
   寵物病人完全不顯示這個區塊。

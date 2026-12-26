@@ -7,7 +7,7 @@ mock.module('../../src/lib/supabase', () => ({ supabase: { rpc(_name: string, ar
   calls.push(args)
   return { abortSignal: async () => response }
 } } }))
-const { recordMedicationSequenceStep, flushPendingSequenceUses } = await import('../../src/lib/medication/medicationSequenceStore')
+const { recordMedicationSequenceStep, flushPendingSequenceUses, isMedicationHoldConfirmationRequired } = await import('../../src/lib/medication/medicationSequenceStore')
 const { pendingSequenceUses, resolveSequenceUse, sequenceUseEvidence } = await import('../../src/lib/medication/medicationSequencePending')
 
 const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
@@ -78,3 +78,68 @@ for (const status of [408, 429, 503]) {
     expect(pendingSequenceUses(owner, 'patient-a')).toEqual([])
   })
 }
+
+test('medication_hold_confirmation_required marks hold_required instead of review, skips auto-flush, and clears after retry succeeds', async () => {
+  const holdError = { code: 'P0001', message: 'medication_hold_confirmation_required' }
+  expect(isMedicationHoldConfirmationRequired(holdError)).toBe(true)
+  expect(isMedicationHoldConfirmationRequired({ code: 'P0001', message: 'sequence_stale' })).toBe(false)
+  expect(isMedicationHoldConfirmationRequired({ code: '42501', message: 'medication_hold_confirmation_required' })).toBe(false)
+
+  response = { data: null, error: holdError, status: 400 }
+  await expect(record()).rejects.toEqual(holdError)
+  expect(pendingSequenceUses(owner, 'patient-a')[0]).toMatchObject({
+    request_id: 'request-a',
+    status: 'hold_required',
+    failure_code: 'medication_hold_confirmation_required',
+    taken_at: actual,
+  })
+
+  // hold_required 不在背景自動重試，避免對啟用中的暫停規則無限送出 RPC。
+  await flushPendingSequenceUses(owner, 'patient-a')
+  expect(calls).toHaveLength(1)
+
+  // 停用規則後再於卡片重試，沿用原請求並於成功後清除。
+  response = { data: 'request-a', error: null, status: 200 }
+  expect(await record()).toBe('request-a')
+  expect(calls[1]).toEqual(calls[0])
+  expect(pendingSequenceUses(owner, 'patient-a')).toEqual([])
+})
+
+test('explicit retry of a hold_required item that hits a transient failure returns to auto-retry', async () => {
+  response = { data: null, error: { code: 'P0001', message: 'medication_hold_confirmation_required' }, status: 400 }
+  await expect(record()).rejects.toBeDefined()
+  expect(pendingSequenceUses(owner, 'patient-a')[0].status).toBe('hold_required')
+
+  // 停用規則後重試卻斷線：表單可關閉，但項目必須退回一般待同步，保留原請求與實際時間。
+  response = { data: null, error: new TypeError('Failed to fetch') }
+  expect(await record()).toBe('request-a')
+  const retried = pendingSequenceUses(owner, 'patient-a')[0]
+  expect(retried.status).toBeUndefined()
+  expect(retried.failure_code).toBeUndefined()
+  expect(retried).toMatchObject({ request_id: 'request-a', taken_at: actual, reason: 'Actual use' })
+
+  // 連線恢復後背景 flush 會自動補送並清除。
+  response = { data: 'request-a', error: null, status: 200 }
+  await flushPendingSequenceUses(owner, 'patient-a')
+  expect(calls).toHaveLength(3)
+  expect(calls[2]).toEqual(calls[0])
+  expect(pendingSequenceUses(owner, 'patient-a')).toEqual([])
+})
+
+test('flushPendingSequenceUses moves an offline item to hold_required when a hold rule blocks sync', async () => {
+  response = { data: null, error: new TypeError('Failed to fetch') }
+  expect(await record()).toBe('request-a')
+  expect(pendingSequenceUses(owner, 'patient-a')[0].status).toBeUndefined()
+
+  response = { data: null, error: { code: 'P0001', message: 'medication_hold_confirmation_required' }, status: 400 }
+  await flushPendingSequenceUses(owner, 'patient-a')
+  expect(pendingSequenceUses(owner, 'patient-a')[0]).toMatchObject({
+    request_id: 'request-a',
+    status: 'hold_required',
+    failure_code: 'medication_hold_confirmation_required',
+    taken_at: actual,
+  })
+
+  await flushPendingSequenceUses(owner, 'patient-a')
+  expect(calls).toHaveLength(2)
+})

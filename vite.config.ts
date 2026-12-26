@@ -17,7 +17,8 @@ import { APP_HOME_SCREEN_TITLE } from './src/lib/homeScreenTitle'
 // 刻意不用 VITE_ 前綴：VITE_* 會被塞進 import.meta.env，而 src/lib/supabase.ts 等處是把整個 import.meta.env
 // 物件傳進函式，Vite 會把它整包具現化到 bundle 裡——個人 tunnel 網域就會跟著進正式版（Codex review，PR #1017）。
 // 無前綴的變數只有這裡用 loadEnv(..., '') 讀得到，client 端拿不到。
-const devAllowedHosts = (loadEnv(process.env.NODE_ENV ?? 'development', process.cwd(), '').DEV_ALLOWED_HOSTS ?? '')
+const rawBuildEnv = loadEnv(process.env.NODE_ENV ?? 'development', process.cwd(), '')
+const devAllowedHosts = (rawBuildEnv.DEV_ALLOWED_HOSTS ?? '')
   .split(',')
   .map(host => host.trim())
   .filter(Boolean)
@@ -33,6 +34,13 @@ import {
   SHARE_PREVIEW_TITLE,
 } from './src/lib/shareMeta'
 import { PUBLIC_ROUTE_META, applyRouteMetaToHtml, buildSitemapXml, injectHomeJsonLd, prerenderedSubRouteFilenames } from './src/lib/publicRoutes'
+import {
+  WELL_KNOWN_AASA_FILENAME,
+  WELL_KNOWN_APP_LINK_FILES,
+  WELL_KNOWN_ASSETLINKS_FILENAME,
+  buildWellKnownAppLinkAssets,
+  type WellKnownAppLinksInput,
+} from './src/lib/wellKnownAppLinks'
 import { escapeHtmlAttr } from './src/lib/htmlEscape'
 import { PWA_SHORTCUT_PATHS } from './src/lib/pwaShortcuts'
 
@@ -164,6 +172,43 @@ export function sitemapPlugin(buildTime: string): Plugin {
         type: 'asset',
         fileName: 'sitemap.xml',
         source: buildSitemapXml(buildTime.slice(0, 10)),
+      })
+    },
+  }
+}
+
+// 預設只在正式環境（environment === 'production'）啟用真實 AASA／assetlinks 綁定；
+// 非正式環境除非明確設 ALLOW_NON_PROD_WELL_KNOWN_APP_LINKS=true，否則一律輸出空綁定 JSON，
+// 防止 Vercel Preview／Staging 共用環境變數時誤讓正式版 App 攔截測試站連結（issue #820）。
+export function resolveWellKnownAppLinksInput(
+  environment: string,
+  env: Record<string, string | undefined>,
+): WellKnownAppLinksInput {
+  return {
+    appleTeamId: env.APPLE_TEAM_ID,
+    bundleId: env.NATIVE_APP_BUNDLE_ID,
+    androidSha256CertFingerprints: env.ANDROID_APP_LINKS_SHA256_CERT_FINGERPRINTS,
+    enabled: environment === 'production' || env.ALLOW_NON_PROD_WELL_KNOWN_APP_LINKS === 'true',
+  }
+}
+
+// 於建置期動態輸出 /.well-known/apple-app-site-association 與 /.well-known/assetlinks.json，
+// 避免在 public/ 寫死 Team ID 或簽章指紋，同時確保任何部署環境皆有合法 JSON 可回應。
+export function wellKnownAppLinksPlugin(input: WellKnownAppLinksInput): Plugin {
+  return {
+    name: 'well-known-app-links',
+    apply: 'build',
+    generateBundle() {
+      const { aasaJson, assetLinksJson } = buildWellKnownAppLinkAssets(input)
+      this.emitFile({
+        type: 'asset',
+        fileName: WELL_KNOWN_AASA_FILENAME,
+        source: aasaJson,
+      })
+      this.emitFile({
+        type: 'asset',
+        fileName: WELL_KNOWN_ASSETLINKS_FILENAME,
+        source: assetLinksJson,
       })
     },
   }
@@ -305,7 +350,9 @@ export default defineConfig({
         // 已被 SW 接管的使用者會看不到伺服器端缺頁（issue #806），所以要另外跑 smoke:public-routes
         // （issue #441 驗收條件要求重新確認 globIgnores 行為）。子頁清單從 PUBLIC_ROUTE_META
         // 算出來，避免日後在那邊加新路由卻忘記回來同步這裡。
-        globIgnores: ['version.json', 'sitemap.xml', ...prerenderedSubRouteFilenames()],
+        globIgnores: ['version.json', 'sitemap.xml', ...WELL_KNOWN_APP_LINK_FILES, ...prerenderedSubRouteFilenames()],
+        // 已被 Service Worker 接管的瀏覽器直接造訪 /.well-known/* 時必須直通伺服器 JSON，不可退回 index.html app shell。
+        navigateFallbackDenylist: [/^\/\.well-known\//],
         runtimeCaching: [
           {
             // 健康資料必須每次向 Supabase 取最新結果，不能因未來新增快取規則而誤用舊 API 回應。
@@ -374,6 +421,7 @@ export default defineConfig({
     }),
     localizedManifestPlugin(),
     buildProvenancePlugin(buildMetadata),
+    wellKnownAppLinksPlugin(resolveWellKnownAppLinksInput(buildMetadata.environment, { ...rawBuildEnv, ...process.env })),
     shareMetaPlugin(),
     sitemapPlugin(buildMetadata.buildTime),
     publicRoutePrerenderPlugin(),

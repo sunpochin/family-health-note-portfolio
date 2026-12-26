@@ -62,10 +62,26 @@ export const LAB_ITEM_META: Record<LabItemCode, {
 
 export const LAB_ITEM_CODES = Object.keys(LAB_ITEM_META) as LabItemCode[]
 
-// 缺參考值只顯示不分類：這筆報告本身沒帶 reference_low/high 時，不能用全域門檻硬猜，直接回傳 unknown。
+// 僅兩端皆未填才回傳 unknown：台灣醫院常見單邊參考值（如 eGFR ≥ 60、HbA1c ≤ 6.5），
+// 只要這筆報告帶了任一端界線就應依該界線判讀，避免異常數值被靜默略過。
+// 兩端皆缺時仍不套用全域門檻硬猜，維持 unknown。
 export function labRangeStatus(result: Pick<PatientLabResult, 'value' | 'reference_low' | 'reference_high'>): LabRangeStatus {
-  if (result.reference_low == null || result.reference_high == null) return 'unknown'
-  if (result.value < result.reference_low) return 'below'
-  if (result.value > result.reference_high) return 'above'
+  if (result.reference_low == null && result.reference_high == null) return 'unknown'
+  if (result.reference_low != null && result.value < result.reference_low) return 'below'
+  if (result.reference_high != null && result.value > result.reference_high) return 'above'
   return 'within'
+}
+
+// 統一組出雙邊或單邊參考值區間文字（兩端皆缺回傳 null），避免呼叫端對 null 呼叫 .toFixed()
+// 拋出 TypeError，或把單邊參考值誤顯示為「無參考值」。
+export function formatLabReferenceRange(
+  result: Pick<PatientLabResult, 'reference_low' | 'reference_high'>,
+  decimals: number,
+): string | null {
+  if (result.reference_low != null && result.reference_high != null) {
+    return `${result.reference_low.toFixed(decimals)}–${result.reference_high.toFixed(decimals)}`
+  }
+  if (result.reference_low != null) return `≥ ${result.reference_low.toFixed(decimals)}`
+  if (result.reference_high != null) return `≤ ${result.reference_high.toFixed(decimals)}`
+  return null
 }

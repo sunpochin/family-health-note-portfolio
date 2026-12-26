@@ -10,7 +10,7 @@ import { useBpEvaluator } from '../hooks/useBpEvaluator'
 import { LatestVitals } from './LatestVitals'
 import { VitalReading } from './VitalReading'
 import { VitalAlertBadge } from './VitalAlertBadge'
-import type { DashboardSummary } from '../../../lib/dashboardStats'
+import { countHighBpAlerts, countLowBpAlerts, type DashboardSummary } from '../../../lib/dashboardStats'
 import { useI18n } from '../../../lib/i18n'
 
 // 將 Dashboard 的四項核心指標收納在「總覽」（Ringkasan）專屬卡片元件中，改為 4 個獨立 Row 垂直排列，徹底解決手機窄螢幕下 2 欄 Grid 容易擠壓文字與破圖的問題。
@@ -45,10 +45,11 @@ export function DashboardStatsCards({
   const avgValueStyle = 'text-slate-950'
   const avgBadgeStyle = ALERT_CHIP_CLASS[avgTone]
 
-  // 3. 偏高統計樣式定義 (合併 warning-high 和 danger-high)
+  // 3. 偏高統計樣式定義（統一經由 dashboardStats helper 納入 warning、danger 與個別化標準的 off-target）
   const hasDangerHigh = summary.alertCounts.danger > 0
   const hasWarningHigh = summary.alertCounts.warning > 0
-  const totalHigh = summary.alertCounts.danger + summary.alertCounts.warning
+  const hasOffTarget = summary.alertCounts['off-target'] > 0
+  const totalHigh = countHighBpAlerts(summary.alertCounts)
 
   let highCardStyle: string
   let highValueStyle: string
@@ -59,15 +60,21 @@ export function DashboardStatsCards({
   } else if (hasWarningHigh) {
     highCardStyle = 'bg-orange-50/60 border-orange-200 text-orange-950'
     highValueStyle = 'text-orange-650'
+  } else if (hasOffTarget) {
+    // 僅有 off-target 時仍須離開綠燈 emerald，沿用唯一配色表的外框階淡紅底（§4.2／§4.3），避免「總覽綠、清單紅」。
+    highCardStyle = `${ALERT_CARD_CLASS['off-target']} text-red-950`
+    highValueStyle = 'text-danger-700'
   } else {
     highCardStyle = 'bg-emerald-50/20 border-emerald-100 text-emerald-950'
     highValueStyle = 'text-emerald-700'
   }
 
-  // 4. 夜間偏低與累計偏低統計樣式定義
+  // 4. 夜間偏低與累計偏低統計樣式定義（統一經由 dashboardStats helper 納入 warning-low、danger-low 與 below-target）
   const nightLow = summary.nightLowCount
-  const totalLow = summary.alertCounts['warning-low'] + summary.alertCounts['danger-low']
+  const totalLow = countLowBpAlerts(summary.alertCounts)
   const hasDangerLow = summary.alertCounts['danger-low'] > 0
+  const hasWarningLow = summary.alertCounts['warning-low'] > 0
+  const hasBelowTarget = summary.alertCounts['below-target'] > 0
 
   let lowCardStyle: string
   let lowValueStyle: string
@@ -76,13 +83,23 @@ export function DashboardStatsCards({
     if (hasDangerLow) {
       lowCardStyle = 'bg-red-50/70 border-red-200 text-red-950'
       lowValueStyle = 'text-red-650'
-    } else {
+    } else if (hasWarningLow) {
       lowCardStyle = 'bg-orange-50/60 border-orange-200 text-orange-950'
       lowValueStyle = 'text-orange-650'
+    } else {
+      // 僅由 below-target 觸發夜間偏低時維持琥珀外框警示階，不誤升為橘紅實心階或停留在綠燈。
+      lowCardStyle = `${ALERT_CARD_CLASS['below-target']} text-amber-950`
+      lowValueStyle = 'text-warn-700'
     }
   } else if (totalLow > 0) {
-    lowCardStyle = 'bg-orange-50/30 border-orange-100 text-orange-900'
-    lowValueStyle = 'text-orange-700'
+    if (hasDangerLow || hasWarningLow) {
+      lowCardStyle = 'bg-orange-50/30 border-orange-100 text-orange-900'
+      lowValueStyle = 'text-orange-700'
+    } else {
+      // 白天僅有 below-target 也必須脫離 emerald 綠燈，與上方偏高卡一致反映目標外筆數。
+      lowCardStyle = `${ALERT_CARD_CLASS['below-target']} text-amber-950`
+      lowValueStyle = 'text-warn-700'
+    }
   } else {
     lowCardStyle = 'bg-emerald-50/20 border-emerald-100 text-emerald-950'
     lowValueStyle = 'text-emerald-700'
@@ -116,7 +133,7 @@ export function DashboardStatsCards({
               <span className="font-bold">{text(latestRule.recommendations)}</span>
             </div>
           )}
-          {!latest && <div className="mt-2 border-t border-black/5 pt-2 text-xs text-slate-600">{text({ id: 'Belum ada', zh: '尚無資料' ,en: 'No User Memberships found' })}</div>}
+          {!latest && <div className="mt-2 border-t border-black/5 pt-2 text-xs text-slate-600">{text({ id: 'Belum ada', zh: '尚無資料', en: 'No data yet' })}</div>}
         </div>
 
         {/* Row 2: Rata-rata / 平均 (統計平均) */}
@@ -155,6 +172,11 @@ export function DashboardStatsCards({
                 {text({ id: 'Bahaya', zh: '危險' ,en: 'Danger' })}
               </span>
             )}
+            {!hasDangerHigh && !hasWarningHigh && hasOffTarget && (
+              <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${ALERT_CHIP_CLASS['off-target']}`}>
+                {text({ id: 'Di atas target', zh: '超出目標', en: 'Above target' })}
+              </span>
+            )}
           </div>
           <div className="mt-2 flex items-baseline justify-between gap-2">
             <div className="flex items-baseline gap-1">
@@ -165,7 +187,7 @@ export function DashboardStatsCards({
                 {text({ id: 'kali', zh: '次' ,en: 'times' })}
               </span>
             </div>
-            <div className="flex items-center gap-3 text-xs">
+            <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs">
               <div className="flex items-center gap-1 text-red-750 font-medium">
                 <span>{text({ id: 'Sangat tinggi:', zh: '危險：' ,en: 'Danger:' })}</span>
                 <span className="font-bold">{summary.alertCounts.danger}</span>
@@ -174,6 +196,12 @@ export function DashboardStatsCards({
                 <span>{text({ id: 'Agak tinggi:', zh: '略高：' ,en: 'Slightly higher:' })}</span>
                 <span className="font-semibold">{summary.alertCounts.warning}</span>
               </div>
+              {hasOffTarget && (
+                <div className="flex items-center gap-1 text-danger-700 font-medium">
+                  <span>{text({ id: 'Di atas target:', zh: '超出目標：', en: 'Above target:' })}</span>
+                  <span className="font-semibold">{summary.alertCounts['off-target']}</span>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -183,7 +211,7 @@ export function DashboardStatsCards({
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold tracking-wider text-slate-600 uppercase">{text({ id: 'Rendah Malam', zh: '夜間偏低' ,en: 'Low at night' })}</span>
             {nightLow > 0 && (
-              <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-xs font-bold text-white">
+              <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${hasDangerLow || hasWarningLow ? 'bg-red-600 text-white' : ALERT_CHIP_CLASS['below-target']}`}>
                 {text({ id: 'Perlu dilihat', zh: '需留意' ,en: 'Needs attention' })}
               </span>
             )}
@@ -197,7 +225,7 @@ export function DashboardStatsCards({
                 {text({ id: 'kali', zh: '次' ,en: 'times' })}
               </span>
             </div>
-            <div className="flex items-center gap-3 text-xs">
+            <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs">
               <div className="flex items-center gap-1 text-red-650 font-medium">
                 <span>{text({ id: 'Malam:', zh: '夜間：' ,en: 'Nighttime:' })}</span>
                 <span className="font-bold">{nightLow}</span>
@@ -206,6 +234,12 @@ export function DashboardStatsCards({
                 <span>{text({ id: 'Total:', zh: '累計：' ,en: 'Total:' })}</span>
                 <span className="font-semibold text-slate-700">{totalLow}</span>
               </div>
+              {hasBelowTarget && (
+                <div className="flex items-center gap-1 text-warn-700 font-medium">
+                  <span>{text({ id: 'Di bawah target:', zh: '低於目標：', en: 'Below target:' })}</span>
+                  <span className="font-semibold">{summary.alertCounts['below-target']}</span>
+                </div>
+              )}
             </div>
           </div>
         </div>

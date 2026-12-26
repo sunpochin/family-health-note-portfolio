@@ -10,7 +10,7 @@ import {
   buildGroundedAiContextJson,
   GROUNDED_AI_CONTEXT_SCHEMA_VERSION,
 } from '../../src/lib/groundedAiContext'
-import { GENERAL_ADULT_RESOLVER } from '../../src/lib/bpStandards'
+import { GENERAL_ADULT_RESOLVER, makeBpStandardResolver } from '../../src/lib/bpStandards'
 import { PRE_VISIT_FORBIDDEN_PHRASES, type PreVisitBriefItem } from '../../src/lib/preVisitBrief'
 import type { BpRecord, MedicationCatalog } from '../../src/types/database'
 import type {
@@ -177,5 +177,34 @@ describe('buildGroundedAiContext', () => {
     expect(ctx.facts.map(fact => fact.factId)).toEqual(['BP-SUMMARY'])
     expect(ctx.preVisitBriefItems).toEqual([])
     expect(ctx.unavailableSources).toEqual([])
+  })
+
+  test('counts off-target and below-target readings in summary and BP-SUMMARY fact', () => {
+    const customResolver = makeBpStandardResolver([{
+      id: 'i-custom',
+      templateKey: 'custom',
+      customBounds: { systolicMin: 110, systolicMax: 120, diastolicMin: 60, diastolicMax: 78 },
+      prescribedNote: null,
+      effectiveFrom: '2026-01-01T00:00:00.000Z',
+      effectiveTo: null,
+    }])
+    const individualRecords = [
+      bpRecord('ot-1', { systolic: 126, diastolic: 72, measured_at: '2026-07-14T01:00:00.000Z' }),
+      bpRecord('ot-2', { systolic: 130, diastolic: 74, measured_at: '2026-07-14T02:00:00.000Z' }),
+      bpRecord('bt-1', { systolic: 104, diastolic: 68, measured_at: '2026-07-14T11:00:00.000Z' }),
+    ]
+    const ctx = buildGroundedAiContext(individualRecords, {
+      selectedDays: 7,
+      generatedAt: dayjs('2026-07-15T02:00:00+08:00'),
+      standardResolver: customResolver,
+    })
+
+    expect(ctx.summary.highBpCount).toBe(2)
+    expect(ctx.summary.lowBpCount).toBe(1)
+    expect(ctx.summary.flaggedCount).toBe(3)
+    const summaryFact = ctx.facts.find(fact => fact.factId === 'BP-SUMMARY')
+    expect(summaryFact?.summaryEn).toContain('high BP flagged 2, low BP flagged 1')
+    expect(summaryFact?.summaryZh).toContain('偏高標記 2 筆、偏低標記 1 筆')
+    expect(summaryFact?.metadata).toMatchObject({ highBpCount: 2, lowBpCount: 1, flaggedCount: 3 })
   })
 })

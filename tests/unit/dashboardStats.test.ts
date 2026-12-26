@@ -4,8 +4,17 @@
 主要關聯：對應 src/lib/dashboardStats.ts 與 src/lib/careDay.ts 的統計規則。
 */
 import { describe, expect, test } from 'bun:test'
-import { alertMarkerColor, sessionFromMeasuredAt, SESSION_LABELS, summarizeBpRecords, summarizeTodayCare } from '../../src/lib/dashboardStats'
-import { GENERAL_ADULT_RESOLVER } from '../../src/lib/bpStandards'
+import {
+  alertMarkerColor,
+  countHighBpAlerts,
+  countLowBpAlerts,
+  isLowBpAlertLevel,
+  sessionFromMeasuredAt,
+  SESSION_LABELS,
+  summarizeBpRecords,
+  summarizeTodayCare,
+} from '../../src/lib/dashboardStats'
+import { GENERAL_ADULT_RESOLVER, makeBpStandardResolver } from '../../src/lib/bpStandards'
 import type { BpRecord } from '../../src/types/database'
 
 function record(overrides: Partial<BpRecord>): BpRecord {
@@ -62,6 +71,70 @@ describe('summarizeBpRecords', () => {
     expect(summary.alertCounts.normal).toBe(1)
     expect(summary.alertCounts.warning).toBe(0)
     expect(summary.pulseWarningCount).toBe(1)
+  })
+
+  test('includes off-target and below-target in canonical high/low helpers and nightLowCount', () => {
+    const postOpResolver = makeBpStandardResolver([{
+      id: 'i-post-op',
+      templateKey: 'post_op_strict',
+      customBounds: null,
+      prescribedNote: null,
+      effectiveFrom: '2026-01-01T00:00:00.000Z',
+      effectiveTo: null,
+    }])
+    const elderlyResolver = makeBpStandardResolver([{
+      id: 'i-elderly',
+      templateKey: 'elderly_relaxed',
+      customBounds: null,
+      prescribedNote: null,
+      effectiveFrom: '2026-01-01T00:00:00.000Z',
+      effectiveTo: null,
+    }])
+    const customResolver = makeBpStandardResolver([{
+      id: 'i-custom',
+      templateKey: 'custom',
+      customBounds: { systolicMin: 110, systolicMax: 125, diastolicMin: 60, diastolicMax: 78 },
+      prescribedNote: null,
+      effectiveFrom: '2026-01-01T00:00:00.000Z',
+      effectiveTo: null,
+    }])
+
+    // post_op_strict：125/70 為 off-target，105/70（晚間 18:05）為 below-target。
+    const postOpSummary = summarizeBpRecords([
+      record({ systolic: 125, diastolic: 70, measured_at: '2026-07-03T01:05:00.000Z' }),
+      record({ systolic: 105, diastolic: 70, measured_at: '2026-07-03T10:05:00.000Z' }),
+    ], postOpResolver)
+    expect(postOpSummary.alertCounts['off-target']).toBe(1)
+    expect(postOpSummary.alertCounts['below-target']).toBe(1)
+    expect(countHighBpAlerts(postOpSummary.alertCounts)).toBe(1)
+    expect(countLowBpAlerts(postOpSummary.alertCounts)).toBe(1)
+    expect(postOpSummary.nightLowCount).toBe(1)
+
+    // elderly_relaxed：135/75 為正常，115/70（晚間 20:05）為 below-target。
+    const elderlySummary = summarizeBpRecords([
+      record({ systolic: 135, diastolic: 75, measured_at: '2026-07-03T01:05:00.000Z' }),
+      record({ systolic: 115, diastolic: 70, measured_at: '2026-07-03T12:05:00.000Z' }),
+    ], elderlyResolver)
+    expect(elderlySummary.alertCounts.normal).toBe(1)
+    expect(elderlySummary.alertCounts['below-target']).toBe(1)
+    expect(countHighBpAlerts(elderlySummary.alertCounts)).toBe(0)
+    expect(countLowBpAlerts(elderlySummary.alertCounts)).toBe(1)
+    expect(elderlySummary.nightLowCount).toBe(1)
+
+    // custom：128/70 超出上限為 off-target，108/70（白天）低於下限為 below-target（不計夜間）。
+    const customSummary = summarizeBpRecords([
+      record({ systolic: 128, diastolic: 70, measured_at: '2026-07-03T01:05:00.000Z' }),
+      record({ systolic: 108, diastolic: 70, measured_at: '2026-07-03T04:05:00.000Z' }),
+    ], customResolver)
+    expect(countHighBpAlerts(customSummary.alertCounts)).toBe(1)
+    expect(countLowBpAlerts(customSummary.alertCounts)).toBe(1)
+    expect(customSummary.nightLowCount).toBe(0)
+
+    expect(isLowBpAlertLevel('warning-low')).toBe(true)
+    expect(isLowBpAlertLevel('danger-low')).toBe(true)
+    expect(isLowBpAlertLevel('below-target')).toBe(true)
+    expect(isLowBpAlertLevel('off-target')).toBe(false)
+    expect(isLowBpAlertLevel('normal')).toBe(false)
   })
 })
 

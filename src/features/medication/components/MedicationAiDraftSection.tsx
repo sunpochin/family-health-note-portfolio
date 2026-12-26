@@ -8,20 +8,32 @@
 MedicationPhotoOcrSection.tsx 的既有慣例（壓縮預算、invoke header、invokeError.context 讀取）；
 拍照／選擇既有照片雙按鈕比照 CareTimeline.tsx 的既有慣例（兩個各自獨立的隱藏 file input，
 差別只在有沒有 capture="environment"）。
-主要關聯：supabase/functions/medication-ai-draft、lib/careEventPhotos.ts 的 prepareSingleCompressedImage、
+主要關聯：supabase/functions/medication-ai-draft、lib/medication/medicationPhotoQuality.ts 的 prepareMedicationDraftPhoto、
+components/PhotoQualityWarningCard.tsx（本機品質預檢警示卡）、
 lib/medication/medicationPhotoInvoke.ts（invoke 的 body 與標頭，與 MedicationPhotoOcrSection 共用）、
 lib/medication/medicationAiDraft.ts 的形狀驗證與 draftMatchesPatient 病人綁定判斷式、
 MedicationAdminSection 掛載本元件並把 onApplyDraft 接到 useMedicationAdminForm 的 applyDraft。
 */
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
-import { prepareSingleCompressedImage } from '../../../lib/careEventPhotos'
+import { prepareMedicationDraftPhoto, type PhotoQualityReport } from '../../../lib/medication/medicationPhotoQuality'
 import { buildMedicationPhotoInvokeOptions } from '../../../lib/medication/medicationPhotoInvoke'
 import { draftMatchesPatient, parseMedicationAiDraftResponse, type MedicationAiDraftResponse, type MedicationDraftDosageForm, type MedicationDraftItem } from '../../../lib/medication/medicationAiDraft'
-import { DEMO_AI_SCENARIO_IDS, runDemoAiSafetyScenario, type DemoAiSafetyAudit, type DemoAiScenarioId } from '../../../lib/medication/medicationAiDemoScenarios'
+import {
+  buildDemoScriptedDraft,
+  DEMO_AI_SCENARIO_IDS,
+  DEMO_PATIENT_MISMATCH_NOTICE,
+  DEMO_RESULT_BADGE,
+  DEMO_SCENARIO_LABELS,
+  demoAuditSummaryText,
+  runDemoAiSafetyScenario,
+  type DemoAiSafetyAudit,
+  type DemoAiScenarioId,
+} from '../../../lib/medication/medicationAiDemoScenarios'
 import { type LocalizedText, useI18n } from '../../../lib/i18n'
 import { isDemoMode } from '../../../lib/demoStorage'
 import { MedicationPhotoOcrSection } from './MedicationPhotoOcrSection'
+import { PhotoQualityWarningCard } from './PhotoQualityWarningCard'
 import { Icon } from '../../../components/ui/Icon'
 
 // 為什麼從 1800 → 1280（#1516）再收斂至 1024（#1513、#1532）：
@@ -48,6 +60,14 @@ class DailyQuotaExceededError extends Error {
 type QuotaExceededState = { tier: 'free'; freeDailyLimit: number } | { tier: 'paid' } | { tier: 'suspended'; freeDailyLimit: number }
 
 type ProcessingStage = 'preparing' | 'analyzing'
+
+// 本機預檢攔截到的待確認照片必須綁定當時的 patientId，切換病人後一律作廢，防止「仍然送出」把 A 的照片填進 B。
+type PendingPhotoQualityWarning = {
+  patientId: string
+  blob: Blob
+  contentType: string
+  quality: PhotoQualityReport
+}
 
 const PROCESSING_STAGE_LABELS: Record<ProcessingStage, LocalizedText> = {
   preparing: {
@@ -132,48 +152,9 @@ const REFERENCE_ONLY_NOTE: LocalizedText = {
   en: 'Times per day and timing are reference only and are not auto-filled into the form; choose the correct schedule slot for each dose yourself below.',
 }
 
-// 展示模式的固定示範結果：這張照片內容完全不會被讀取，選了任何圖片都套用同一份劇本。
-// 內容刻意對齊 demoData.ts 既有故事裡王美玲已經在吃的降壓藥（Concor、Exforge），讓訪客切回
-// 每日照護分頁時，藥單卡片上看到的名字跟這裡「AI 讀到的」是同一組，不會產生「這是另一個世界」的違和感。
-// 第二筆刻意給 confidence: 'low'，順便示範低信心警示卡長什麼樣子——訪客不用真的拍到一張模糊照片才看得到。
-function buildDemoScriptedDraft(patientId: string): MedicationAiDraftResponse {
-  return {
-    patientId,
-    items: [
-      { brandName: 'Concor', genericName: 'Bisoprolol', strengthLabel: '5 mg', dosageForm: 'tablet', doseAmount: 0.5, timesPerDay: 1, timingHint: 'Pagi setelah makan', confidence: 'high' },
-      { brandName: 'Exforge', genericName: 'Amlodipine / Valsartan', strengthLabel: '5/80 mg', dosageForm: 'tablet', doseAmount: 0.5, timesPerDay: 1, timingHint: null, confidence: 'low' },
-    ],
-  }
-}
 // 「辨識中」到出現結果之間刻意留一小段停頓：純粹是節奏，讓這一步感覺「發生了什麼」，
 // 不是照片一選就瞬間跳出結果；沒有這段停頓，示範結果的誠實標籤反而會顯得更假。
 export const DEMO_SCRIPTED_DRAFT_DELAY_MS = 700
-
-const DEMO_RESULT_BADGE: LocalizedText = {
-  id: 'Hasil contoh — tidak benar-benar memanggil AI',
-  zh: '示範結果，未實際呼叫 AI',
-  en: 'Sample result — no AI call was made',
-}
-
-const DEMO_SCENARIO_LABELS: Record<DemoAiScenarioId, LocalizedText> = {
-  standard: { id: 'Contoh dua obat', zh: '標準雙藥示範', en: 'Sample two-drug bag' },
-  guardrail: { id: 'Uji batas aman', zh: '安全防呆測試', en: 'Safety guardrail test' },
-  patient_mismatch: { id: 'Uji blokir beda pasien', zh: '跨病人攔截測試', en: 'Patient-switch guard' },
-}
-
-const DEMO_PATIENT_MISMATCH_NOTICE: LocalizedText = {
-  id: 'Hasil terlambat untuk pasien lain dibuang otomatis agar tidak salah isi ke pasien ini.',
-  zh: '已攔截並丟棄屬於其他病人的遲到 AI 草稿（病人綁定防呆），未填入目前表單。',
-  en: 'Blocked and discarded a late AI draft belonging to another patient so it cannot overwrite the current form.',
-}
-
-function demoAuditSummaryText(audit: DemoAiSafetyAudit): LocalizedText {
-  return {
-    id: `Hasil bersih: ${audit.rejectedOutOfRangeDoses} dosis di luar batas dikosongkan (tidak dibatasi paksa), ${audit.redactedNameFields} kolom nama disensor.`,
-    zh: `安全攔截摘要：${audit.rejectedOutOfRangeDoses} 筆越界劑量已退回空白（拒絕夾值）、${audit.redactedNameFields} 欄病人姓名已去識別化。`,
-    en: `Safety check summary: ${audit.rejectedOutOfRangeDoses} out-of-range dose(s) cleared to blank (never clamped), ${audit.redactedNameFields} patient-name field(s) redacted.`,
-  }
-}
 
 // 標題刻意寫得像「好消息」而非「壞消息」：免費用戶用完額度代表他已經體驗過 AI 辨識的價值，
 // 這是轉付費的最佳時機點，文案要正向強化「這東西值得用」，不是單純道歉式的「額度用完了」。
@@ -229,8 +210,10 @@ export function MedicationAiDraftSection({
   const demo = isDemoMode()
   const cameraInputRef = useRef<HTMLInputElement>(null)
   const libraryInputRef = useRef<HTMLInputElement>(null)
-  const [isProcessing, setIsProcessing] = useState(false)
+  // 以單一 processingStage 推導 isProcessing，讓 Rule A（最多 8 個狀態）騰出欄位給本機品質預檢警示（#1600 Wave 1）。
   const [processingStage, setProcessingStage] = useState<ProcessingStage | null>(null)
+  const isProcessing = processingStage !== null
+  const [qualityWarning, setQualityWarning] = useState<PendingPhotoQualityWarning | null>(null)
   const [draft, setDraft] = useState<MedicationAiDraftResponse | null>(null)
   const [error, setError] = useState<LocalizedText | null>(null)
   // 繁體中文註解：當使用者希望使用或需要傳統基礎 Vision OCR 備援（例如 AI 額度已用完或需文字比對）時展開。
@@ -275,7 +258,7 @@ export function MedicationAiDraftSection({
     setShowCancelledQuotaNotice(false)
     setDemoSandbox({ audit: null, guardNotice: null })
     setProcessingStage(null)
-    setIsProcessing(false)
+    setQualityWarning(null)
     return () => {
       requestSeqRef.current += 1
       abortActiveRequest()
@@ -290,7 +273,7 @@ export function MedicationAiDraftSection({
     requestSeqRef.current += 1
     abortActiveRequest()
     setProcessingStage(null)
-    setIsProcessing(false)
+    setQualityWarning(null)
     setShowCancelledQuotaNotice(cancelledAfterSend)
   }
 
@@ -298,8 +281,8 @@ export function MedicationAiDraftSection({
     if (!demo) return
     requestSeqRef.current += 1
     abortActiveRequest()
-    setIsProcessing(false)
     setProcessingStage(null)
+    setQualityWarning(null)
     setError(null)
     setQuotaExceeded(null)
     setShowCancelledQuotaNotice(false)
@@ -318,44 +301,9 @@ export function MedicationAiDraftSection({
     })
   }
 
-  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
-    const requestPatientId = currentPatientIdRef.current
-    const requestSeq = ++requestSeqRef.current
-    abortActiveRequest()
-    setIsProcessing(true)
-    setProcessingStage('preparing')
-    setError(null)
-    setQuotaExceeded(null)
-    setShowCancelledQuotaNotice(false)
-    setDemoSandbox({ audit: null, guardNotice: null })
-    setDraft(null)
-    if (demo) {
-      // 展示模式完全不讀取這張照片、不壓縮、不打任何網路請求——固定劇本，永遠同一份結果。
-      // 留一小段人工延遲純粹是節奏（見 DEMO_SCRIPTED_DRAFT_DELAY_MS 的註解），不是在等任何回應。
-      // 劇本內容綁 requestPatientId（選照片當下的病人），不是計時器觸發當下的病人：
-      // 否則「選了 A 的照片、還沒等到結果就切到 B」時，draftMatchesPatient 會拿剛剛才用 B 現算出來的
-      // scripted.patientId 去跟 B 自己比較，恆為真，等於這道防線形同虛設，B 會憑空冒出一份沒拍過的草稿。
-      setProcessingStage('analyzing')
-      const scripted = buildDemoScriptedDraft(requestPatientId)
-      globalThis.setTimeout(() => {
-        if (requestSeq !== requestSeqRef.current) return
-        // 病人綁定判斷式照樣跑一次：即使結果是假的，這條「回應抵達當下病人是否還相符」的防線
-        // 不該因為展示模式而少一道，保持跟正式流程同一套規則，未來要拿掉示範開關才不會漏改行為。
-        if (!draftMatchesPatient(scripted, currentPatientIdRef.current)) return
-        setDraft(scripted)
-        setProcessingStage(null)
-        setIsProcessing(false)
-      }, DEMO_SCRIPTED_DRAFT_DELAY_MS)
-      return
-    }
+  const invokeDraftAnalysis = async (requestPatientId: string, requestSeq: number, blob: Blob, contentType: string) => {
     let controller: AbortController | null = null
     try {
-      const { blob, contentType } = await prepareSingleCompressedImage(file, DRAFT_PHOTO_MAX_DIMENSION, DRAFT_PHOTO_MAX_BYTES)
-      // 壓縮期間照護者可能已按取消或切換病人：提早結束就不會再發出 Edge Function 請求與扣配額。
-      if (requestSeq !== requestSeqRef.current) return
       controller = new AbortController()
       abortControllerRef.current = controller
       setProcessingStage('analyzing')
@@ -390,9 +338,6 @@ export function MedicationAiDraftSection({
       if (requestSeq !== requestSeqRef.current) return
       console.error('[medication ai draft error]', cause)
       if (cause instanceof DailyQuotaExceededError) {
-        // 暫停優先判斷（Function 在暫停時一律回 tier='none'，不先判就會誤顯示升級提示）；
-        // tier='ai'（付費家庭）用完不推銷升級，沿用單純的「明天再試」；只有免費家庭才顯示升級提示。
-        // 三種都設進同一個 quotaExceeded state，讓下方渲染用單一條件就能整組隱藏拍照／選照片按鈕。
         const freeDailyLimit = cause.freeDailyLimit ?? 3
         setQuotaExceeded(cause.suspended
           ? { tier: 'suspended', freeDailyLimit }
@@ -407,9 +352,66 @@ export function MedicationAiDraftSection({
       }
       if (requestSeq === requestSeqRef.current) {
         setProcessingStage(null)
-        setIsProcessing(false)
       }
     }
+  }
+
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    const requestPatientId = currentPatientIdRef.current
+    const requestSeq = ++requestSeqRef.current
+    abortActiveRequest()
+    setProcessingStage('preparing')
+    setQualityWarning(null)
+    setError(null)
+    setQuotaExceeded(null)
+    setShowCancelledQuotaNotice(false)
+    setDemoSandbox({ audit: null, guardNotice: null })
+    setDraft(null)
+    if (demo) {
+      setProcessingStage('analyzing')
+      const scripted = buildDemoScriptedDraft(requestPatientId)
+      globalThis.setTimeout(() => {
+        if (requestSeq !== requestSeqRef.current) return
+        if (!draftMatchesPatient(scripted, currentPatientIdRef.current)) return
+        setDraft(scripted)
+        setProcessingStage(null)
+      }, DEMO_SCRIPTED_DRAFT_DELAY_MS)
+      return
+    }
+    try {
+      const { blob, contentType, quality } = await prepareMedicationDraftPhoto(file, DRAFT_PHOTO_MAX_DIMENSION, DRAFT_PHOTO_MAX_BYTES)
+      // 壓縮與品質預檢期間照護者可能已按取消或切換病人：提早結束就不會再發出 Edge Function 請求與扣配額。
+      if (requestSeq !== requestSeqRef.current) return
+      if (!quality.ok) {
+        if (requestPatientId === currentPatientIdRef.current) {
+          setQualityWarning({ patientId: requestPatientId, blob, contentType, quality })
+        }
+        setProcessingStage(null)
+        return
+      }
+      await invokeDraftAnalysis(requestPatientId, requestSeq, blob, contentType)
+    } catch (cause) {
+      if (requestSeq !== requestSeqRef.current) return
+      console.error('[medication ai draft error]', cause)
+      const code = cause instanceof Error ? cause.message : 'medication_ai_draft_unavailable'
+      setError(ERROR_MESSAGE_BY_CODE[code] ?? FALLBACK_ERROR)
+      setProcessingStage(null)
+    }
+  }
+
+  const handleProceedWithWarning = () => {
+    const pending = qualityWarning
+    setQualityWarning(null)
+    if (!pending || pending.patientId !== currentPatientIdRef.current) return
+    const requestSeq = ++requestSeqRef.current
+    setError(null)
+    setQuotaExceeded(null)
+    setShowCancelledQuotaNotice(false)
+    setDraft(null)
+    void invokeDraftAnalysis(pending.patientId, requestSeq, pending.blob, pending.contentType)
   }
 
   const handleApply = (item: MedicationDraftItem) => {
@@ -505,6 +507,13 @@ export function MedicationAiDraftSection({
           {text(CANCELLED_QUOTA_NOTICE)}
         </p>
       )}
+      {!demo && qualityWarning && !isProcessing && PhotoQualityWarningCard({
+        issues: qualityWarning.quality.issues,
+        text,
+        onRetakeCamera: () => cameraInputRef.current?.click(),
+        onChooseLibrary: () => libraryInputRef.current?.click(),
+        onProceedAnyway: handleProceedWithWarning,
+      })}
       {quotaExceeded?.tier === 'free' && <div role="alert" className="space-y-2 rounded-2xl border-2 border-amber-400 bg-amber-50 p-5 shadow-sm">
         <p className="text-xl font-black leading-tight text-amber-950">{text(UPGRADE_TITLE)}</p>
         <p className="text-base font-semibold leading-6 text-amber-900">{text(upgradeBodyText(quotaExceeded.freeDailyLimit))}</p>

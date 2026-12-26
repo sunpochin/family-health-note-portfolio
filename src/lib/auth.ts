@@ -6,6 +6,7 @@
 import { supabase } from './supabase'
 import { isNativeApp, readIsStandalonePwa } from './platform'
 import { asPatientId, parsePatientId, parseUserId, type PatientId } from '../types/ids'
+import { clearSessionPhiStorage } from './sessionPhiCleanup'
 
 // 這裡刻意維持字面常數，不改走環境變數：前端 bundle 本來就會被瀏覽器看到，塞進 build-time env 並不會
 // 增加隱密性，反而多一層設定要同步。這裡只用來決定要不要顯示「管理」選單／行程分頁，擋不下任何實際呼叫。
@@ -293,6 +294,8 @@ export function signInWithAppleOAuth(redirectTo?: string) {
 export function signOut() {
   // Google 官方建議登出時停用自動選取，避免使用者剛登出就被同一個 Google session 立刻帶回登入流程。
   if (typeof window !== 'undefined') window.google?.accounts?.id.disableAutoSelect?.()
+  // 必須在 supabase.auth.signOut() 前同步清除：即使網路登出失敗或非同步卸載尚未完成，共用裝置也不得殘留明文 PHI。
+  clearSessionPhiStorage()
   return supabase.auth.signOut()
 }
 

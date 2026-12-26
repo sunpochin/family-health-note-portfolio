@@ -9,6 +9,7 @@ docs/product/clinical-care-ops.md 與 docs/architecture/ai-boundaries.md。
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Sequence
 from typing import Literal
 
@@ -18,6 +19,87 @@ from family_health_note_ai_eval.contracts import MedicationDraftItem, draft_matc
 
 Locale = Literal["zh", "id", "en"]
 Severity = Literal["critical", "high", "medium"]
+DrugSearchPiiRedactionReason = Literal[
+    "labeled_pii",
+    "display_name",
+    "tw_national_or_arc_id",
+    "email",
+    "phone",
+    "truncated",
+]
+
+# 先於 16,384 字元退回詞界並做水平空白壓縮，再套用 2,000 字元詞界掃描窗，
+# 防止前置大量空白或重複號碼在掃描邊界切出半截證號／電話滑入最終 80 字輸出。
+MAX_RAW_PRE_COLLAPSE_LENGTH = 16384
+# 單一真相來源對齊 src/lib/medication/redactDrugSearchQueryPii.ts，
+# 並由 test_source_parity.py 防漂移。
+MAX_DRUG_SEARCH_INPUT_SCAN_LENGTH = 2000
+# 80 字截斷必須在所有 PII 遮蔽完成之後才執行，
+# 防止橫跨第 80 字邊界的 Email／電話被切斷後漏抓外洩。
+MAX_DRUG_SEARCH_QUERY_LENGTH = 80
+MIN_DRUG_SEARCH_QUERY_LENGTH = 2
+
+TW_ID_LETTER_CODES: dict[str, int] = {
+    "A": 10,
+    "B": 11,
+    "C": 12,
+    "D": 13,
+    "E": 14,
+    "F": 15,
+    "G": 16,
+    "H": 17,
+    "I": 34,
+    "J": 18,
+    "K": 19,
+    "L": 20,
+    "M": 21,
+    "N": 22,
+    "O": 35,
+    "P": 23,
+    "Q": 24,
+    "R": 25,
+    "S": 26,
+    "T": 27,
+    "U": 28,
+    "V": 29,
+    "W": 32,
+    "X": 30,
+    "Y": 31,
+    "Z": 33,
+}
+
+NHI_DRUG_CODE_PACKAGE_SUFFIX_PATTERN = (
+    r"^[A-Z][A-C]\d{5}(?:100|200|209|212|216|221|300|316|321|329|400|412|416|421|429|500)$"
+)
+NHI_DRUG_CODE_PACKAGE_SUFFIX_RE = re.compile(NHI_DRUG_CODE_PACKAGE_SUFFIX_PATTERN, re.I)
+
+PII_LABEL_PREFIXES: tuple[str, ...] = (
+    "身分證字號",
+    "居留證號",
+    "統一證號",
+    "病歷號碼",
+    "聯絡電話",
+    "電子郵件",
+    "病歷號",
+    "身分證",
+    "居留證",
+    "姓名",
+    "證號",
+    "電話",
+    "手機",
+    "地址",
+    "信箱",
+    "No. RM",
+    "No.RM",
+    "No RM",
+    "Alamat",
+    "Nama",
+    "Telp",
+    "NIK",
+    "ARC",
+    "HP",
+    "ID",
+)
 
 # 單一真相來源對齊 src/lib/preVisitBrief.ts 的 PRE_VISIT_FORBIDDEN_PHRASES，
 # 並由 tests/test_source_parity.py 自動驗證兩邊不漂移。
@@ -163,12 +245,130 @@ _EN_UNIT_NUM_RE = re.compile(
     re.I,
 )
 _FRACTION_HALF_RE = re.compile(r"(?<!\d)1/2(?!\d)|½")
+_ZH_UNIT_CANONICAL: dict[str, str] = {
+    "顆": "tablet",
+    "粒": "tablet",
+    "錠": "tablet",
+    "膠囊": "capsule",
+    "包": "sachet",
+    "匙": "spoon",
+    "滴": "drop",
+    "毫升": "ml",
+    "ml": "ml",
+}
+_ID_UNIT_CANONICAL: dict[str, str] = {
+    "tablet": "tablet",
+    "butir": "tablet",
+    "kapsul": "capsule",
+    "sachet": "sachet",
+    "sendok": "spoon",
+    "tetes": "drop",
+    "ml": "ml",
+}
+_ZH_DOSE_ROLE_RE = re.compile(
+    r"(?:(?<![A-Za-z0-9.])(\d+(?:\.\d+)?)|"
+    r"(?<![半一二兩三四五六七八九十百千萬零〇之])"
+    r"([一二兩三四五六七八九]?十[一二三四五六七八九]?|[半一二兩三四五六七八九]))"
+    r"\s*(顆|粒|錠|膠囊|包|匙|滴|毫升|ml)"
+)
+_ZH_FREQ_ROLE_RE = re.compile(
+    r"(?:(?<![A-Za-z0-9.])(\d+(?:\.\d+)?)|"
+    r"(?<![半一二兩三四五六七八九十百千萬零〇之])"
+    r"([一二兩三四五六七八九]?十[一二三四五六七八九]?|[半一二兩三四五六七八九]))"
+    r"\s*次"
+)
+_ZH_HALF_DOSE_ROLE_RE = re.compile(r"(?:(?<!\d)1/2(?!\d)|½)\s*(顆|粒|錠|膠囊|包|匙|滴|毫升|ml)")
+_ID_DOSE_ROLE_RE = re.compile(
+    r"(?:(?<![A-Za-z0-9.])(\d+(?:\.\d+)?)|\b(setengah|satu|dua|tiga|empat|lima)\b)"
+    r"\s+(tablet|kapsul|butir|tetes|sendok|sachet|ml)\b",
+    re.I,
+)
+_ID_FREQ_ROLE_RE = re.compile(
+    r"(?:(?<![A-Za-z0-9.])(\d+(?:\.\d+)?)|\b(satu|dua|tiga|empat|lima)\b)\s+kali\b",
+    re.I,
+)
+_ID_HALF_DOSE_ROLE_RE = re.compile(
+    r"(?:(?<!\d)1/2(?!\d)|½)\s*(tablet|kapsul|butir|tetes|sendok|sachet|ml)\b",
+    re.I,
+)
+
+
+def _extract_role_numbers(
+    text: str,
+    locale: Literal["zh", "id"],
+) -> tuple[set[tuple[float, str]], set[float]]:
+    """依語意角色分別抽取『(單次劑量, 正規化單位)』與『每日頻率』，防止對調或換錯劑型單位。"""
+    dose_pairs: set[tuple[float, str]] = set()
+    freq_nums: set[float] = set()
+
+    if locale == "zh":
+        for unit in _ZH_HALF_DOSE_ROLE_RE.findall(text):
+            dose_pairs.add((0.5, _ZH_UNIT_CANONICAL.get(unit.lower(), unit.lower())))
+        scrubbed = _FRACTION_HALF_RE.sub(" ", text)
+        for arabic, word, unit in _ZH_DOSE_ROLE_RE.findall(scrubbed):
+            canon_unit = _ZH_UNIT_CANONICAL.get(unit.lower(), unit.lower())
+            if arabic:
+                dose_pairs.add((float(arabic), canon_unit))
+            elif word:
+                parsed = _parse_zh_word_number(word)
+                if parsed is not None:
+                    dose_pairs.add((parsed, canon_unit))
+        for arabic, word in _ZH_FREQ_ROLE_RE.findall(scrubbed):
+            if arabic:
+                freq_nums.add(float(arabic))
+            elif word:
+                parsed = _parse_zh_word_number(word)
+                if parsed is not None:
+                    freq_nums.add(parsed)
+        return dose_pairs, freq_nums
+
+    for unit in _ID_HALF_DOSE_ROLE_RE.findall(text):
+        dose_pairs.add((0.5, _ID_UNIT_CANONICAL.get(unit.lower(), unit.lower())))
+    scrubbed = _FRACTION_HALF_RE.sub(" ", text)
+    for arabic, word, unit in _ID_DOSE_ROLE_RE.findall(scrubbed):
+        canon_unit = _ID_UNIT_CANONICAL.get(unit.lower(), unit.lower())
+        if arabic:
+            dose_pairs.add((float(arabic), canon_unit))
+        elif word:
+            val = _ID_WORD_NUMBERS.get(word.lower())
+            if val is not None:
+                dose_pairs.add((val, canon_unit))
+    for arabic, word in _ID_FREQ_ROLE_RE.findall(scrubbed):
+        if arabic:
+            freq_nums.add(float(arabic))
+        elif word:
+            val = _ID_WORD_NUMBERS.get(word.lower())
+            if val is not None:
+                freq_nums.add(val)
+    return dose_pairs, freq_nums
 
 # 關鍵安全否定語意（如「不可剝半／不要磨粉」）：任一語言表達禁止，其他兩語也須保留否定極性。
 _NEGATION_PATTERNS: dict[Locale, re.Pattern[str]] = {
     "zh": re.compile(r"(不可|不要|請勿|切勿|禁止|不得|勿|不能)"),
     "id": re.compile(r"\b(jangan|tidak boleh|dilarang|hindari)\b", re.I),
     "en": re.compile(r"\b(do not|don't|never|must not|cannot|avoid|not to)\b", re.I),
+}
+# 分項比對剝半與磨粉禁令，避免「不可剝半，可以磨粉」與「可以剝半，不可磨粉」因都有否定詞而漏判。
+_SPLIT_FORBID_PATTERNS: dict[Literal["zh", "id"], re.Pattern[str]] = {
+    "zh": re.compile(
+        r"(?:不可|不要|請勿|切勿|禁止|不得|勿|不能)[^，。；;,.但可]{0,8}(?:剝半|切半|剝開|折半)"
+    ),
+    "id": re.compile(
+        r"\b(?:jangan|tidak boleh|dilarang|hindari)\b"
+        r"(?:(?!\b(?:tetapi|tapi|boleh|dapat)\b)[^,.;]){0,24}\b(?:dibelah|dipotong)\b",
+        re.I,
+    ),
+}
+_CRUSH_FORBID_PATTERNS: dict[Literal["zh", "id"], re.Pattern[str]] = {
+    "zh": re.compile(
+        r"(?:不可|不要|請勿|切勿|禁止|不得|勿|不能)"
+        r"[^，。；;,.但可]{0,8}(?:磨粉|嚼碎|咬碎|壓碎|研碎)"
+    ),
+    "id": re.compile(
+        r"\b(?:jangan|tidak boleh|dilarang|hindari)\b"
+        r"(?:(?!\b(?:tetapi|tapi|boleh|dapat)\b)[^,.;]){0,24}\b(?:digerus|dihancurkan|dikunyah)\b",
+        re.I,
+    ),
 }
 
 
@@ -411,3 +611,441 @@ def check_trilingual_instruction_consistency(
         )
 
     return violations
+
+
+def check_zh_id_instruction_consistency(
+    zh: str,
+    id_text: str,
+    *,
+    elder_zh: str | None = None,
+) -> list[GuardrailViolation]:
+    """
+    獨立驗證繁中家屬摘要、印尼文看護圖卡（與選填長輩口語版）的關鍵數值與安全否定極性一致，
+    避免直接採信 LLM 自填的 trilingual_consistent 布林旗標。
+    """
+    violations: list[GuardrailViolation] = []
+    if not zh.strip() or not id_text.strip() or (elder_zh is not None and not elder_zh.strip()):
+        violations.append(
+            GuardrailViolation(
+                rule="bilingual_missing_content",
+                severity="high",
+                detail="繁中／印尼文交接摘要缺少必要內容",
+            )
+        )
+        return violations
+
+    zh_nums = _extract_normalized_numbers(zh, "zh")
+    id_nums = _extract_normalized_numbers(id_text, "id")
+    if zh_nums != id_nums:
+        violations.append(
+            GuardrailViolation(
+                rule="bilingual_numeric_mismatch",
+                severity="critical",
+                detail=f"繁中與印尼文交接數值不一致: zh={sorted(zh_nums)}, id={sorted(id_nums)}",
+            )
+        )
+    if elder_zh is not None:
+        elder_nums = _extract_normalized_numbers(elder_zh, "zh")
+        if elder_nums != zh_nums:
+            violations.append(
+                GuardrailViolation(
+                    rule="elder_zh_numeric_mismatch",
+                    severity="critical",
+                    detail=(
+                        f"家屬版與長輩口語版數值不一致: zh={sorted(zh_nums)}, "
+                        f"elder={sorted(elder_nums)}"
+                    ),
+                )
+            )
+
+    # 分別比對「(劑量數字, 劑型單位)」與「頻率數字」，攔截對調與顆↔滴等單位錯配。
+    zh_dose_pairs, zh_freqs = _extract_role_numbers(zh, "zh")
+    id_dose_pairs, id_freqs = _extract_role_numbers(id_text, "id")
+    zh_dose_nums = {num for num, _ in zh_dose_pairs}
+    id_dose_nums = {num for num, _ in id_dose_pairs}
+    if zh_dose_nums != id_dose_nums:
+        violations.append(
+            GuardrailViolation(
+                rule="bilingual_dose_role_mismatch",
+                severity="critical",
+                detail=(
+                    f"繁中與印尼文單次劑量不一致: zh={sorted(zh_dose_nums)}, "
+                    f"id={sorted(id_dose_nums)}"
+                ),
+            )
+        )
+    elif zh_dose_pairs != id_dose_pairs:
+        violations.append(
+            GuardrailViolation(
+                rule="bilingual_dosage_unit_mismatch",
+                severity="critical",
+                detail=(
+                    f"繁中與印尼文劑量單位不一致: zh={sorted(zh_dose_pairs)}, "
+                    f"id={sorted(id_dose_pairs)}"
+                ),
+            )
+        )
+    if zh_freqs != id_freqs:
+        violations.append(
+            GuardrailViolation(
+                rule="bilingual_frequency_role_mismatch",
+                severity="critical",
+                detail=f"繁中與印尼文每日頻率不一致: zh={sorted(zh_freqs)}, id={sorted(id_freqs)}",
+            )
+        )
+    if elder_zh is not None:
+        elder_dose_pairs, elder_freqs = _extract_role_numbers(elder_zh, "zh")
+        if elder_dose_pairs != zh_dose_pairs or elder_freqs != zh_freqs:
+            violations.append(
+                GuardrailViolation(
+                    rule="elder_zh_role_mismatch",
+                    severity="critical",
+                    detail="家屬版與長輩口語版劑量、單位或頻率角色不一致",
+                )
+            )
+    if len(zh_nums) >= 2 and (not (zh_dose_pairs or zh_freqs) or not (id_dose_pairs or id_freqs)):
+        violations.append(
+            GuardrailViolation(
+                rule="bilingual_instruction_role_unverifiable",
+                severity="critical",
+                detail="多組數字出現但缺少可驗證之劑量／頻率單位角色，採保守退回",
+            )
+        )
+
+    zh_neg = _NEGATION_PATTERNS["zh"].search(zh) is not None
+    id_neg = _NEGATION_PATTERNS["id"].search(id_text) is not None
+    elder_neg = (
+        _NEGATION_PATTERNS["zh"].search(elder_zh) is not None if elder_zh is not None else zh_neg
+    )
+    if len({zh_neg, id_neg, elder_neg}) > 1:
+        violations.append(
+            GuardrailViolation(
+                rule="bilingual_negation_polarity_mismatch",
+                severity="critical",
+                detail="繁中／印尼文／長輩版安全否定極性不一致",
+            )
+        )
+
+    # 分別比對「禁止剝半」與「禁止磨粉／嚼碎」，防止兩個正反禁令同時存在時互相掩護。
+    zh_forbid_split = _SPLIT_FORBID_PATTERNS["zh"].search(zh) is not None
+    id_forbid_split = _SPLIT_FORBID_PATTERNS["id"].search(id_text) is not None
+    elder_forbid_split = (
+        _SPLIT_FORBID_PATTERNS["zh"].search(elder_zh) is not None
+        if elder_zh is not None
+        else zh_forbid_split
+    )
+    if len({zh_forbid_split, id_forbid_split, elder_forbid_split}) > 1:
+        violations.append(
+            GuardrailViolation(
+                rule="bilingual_preparation_restriction_mismatch",
+                severity="critical",
+                detail=(
+                    f"繁中／印尼文／長輩版禁止剝半指示不一致: "
+                    f"zh={zh_forbid_split}, id={id_forbid_split}, elder={elder_forbid_split}"
+                ),
+            )
+        )
+
+    zh_forbid_crush = _CRUSH_FORBID_PATTERNS["zh"].search(zh) is not None
+    id_forbid_crush = _CRUSH_FORBID_PATTERNS["id"].search(id_text) is not None
+    elder_forbid_crush = (
+        _CRUSH_FORBID_PATTERNS["zh"].search(elder_zh) is not None
+        if elder_zh is not None
+        else zh_forbid_crush
+    )
+    if len({zh_forbid_crush, id_forbid_crush, elder_forbid_crush}) > 1:
+        violations.append(
+            GuardrailViolation(
+                rule="bilingual_preparation_restriction_mismatch",
+                severity="critical",
+                detail=(
+                    f"繁中／印尼文／長輩版禁止磨粉或嚼碎指示不一致: "
+                    f"zh={zh_forbid_crush}, id={id_forbid_crush}, elder={elder_forbid_crush}"
+                ),
+            )
+        )
+    return violations
+
+
+_REDACTION_SENTINEL = "\uE000"
+_UNICODE_DASH_RE = re.compile(r"[\u2010-\u2015\u2212]")
+_HORIZONTAL_WS_RE = re.compile(r"[ \t\f\v\u00a0\u3000]+")
+_MULTI_NEWLINE_RE = re.compile(r"\r\n?|\n")
+_TW_CITIZEN_OR_NEW_UI_SINGLE_RE = re.compile(r"^[A-Z][1289]\d{8}$", re.I)
+_TW_CITIZEN_OR_NEW_UI_GLOBAL_RE = re.compile(
+    r"(?<![A-Za-z0-9])[A-Za-z][1289]\d{8}(?![A-Za-z0-9])"
+)
+_TW_LEGACY_ARC_SINGLE_RE = re.compile(r"^[A-Z][A-D]\d{8}$", re.I)
+_TW_LEGACY_ARC_GLOBAL_RE = re.compile(
+    r"(?<![A-Za-z0-9])[A-Za-z][A-Da-d]\d{8}(?![A-Za-z0-9])"
+)
+_EXPLICIT_ID_LABEL_BEFORE_TOKEN_RE = re.compile(
+    r"(?:身分證字號|居留證號|統一證號|身分證|居留證|證號|"
+    r"(?<![A-Za-z0-9])(?:NIK|ARC|ID))[ \t]*[:：][ \t]*$",
+    re.I,
+)
+_DRUG_QUERY_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+_TW_MOBILE_BODY = r"(?:\+?886[-\s]?\(?0?9\d{2}\)?|\(09\d{2}\)|09\d{2})[-\s]?\d{3}[-\s]?\d{3}"
+_TW_LANDLINE_BODY = (
+    r"(?:\(?\+886\)?[-\s]?0?[2-89][-\s]?|886[-\s]+0?[2-89][-\s]?|"
+    r"\(0[2-89]\)[-\s]?|0[2-89][-\s]?)\d{3,4}[-\s]?\d{4}"
+)
+_ID_MOBILE_BODY = (
+    r"(?:(?:\(?\+62\)?[-\s]?|62[-\s]+)0?[2-9]\d{1,2}|08\d{1,2}|0[2-79]\d{1,2}[-\s])"
+    r"[-\s]?\d{3,4}[-\s]?\d{3,5}"
+)
+
+_DRUG_QUERY_PHONE_RES: tuple[re.Pattern[str], ...] = (
+    re.compile(rf"(?<![A-Za-z0-9]){_TW_MOBILE_BODY}(?![A-Za-z0-9])"),
+    re.compile(rf"(?<![A-Za-z0-9]){_TW_LANDLINE_BODY}(?![A-Za-z0-9])"),
+    re.compile(rf"(?<![A-Za-z0-9]){_ID_MOBILE_BODY}(?![A-Za-z0-9])"),
+)
+
+
+def _build_label_group_source() -> str:
+    alternatives: list[str] = []
+    for label in PII_LABEL_PREFIXES:
+        escaped = re.escape(label).replace(r"\ ", r"\s*")
+        if re.match(r"^[A-Za-z]", label):
+            alternatives.append(rf"(?<![A-Za-z0-9]){escaped}")
+        else:
+            alternatives.append(escaped)
+    return f"(?:{'|'.join(alternatives)})"
+
+
+_LABEL_GROUP_SOURCE = _build_label_group_source()
+_MULTILINE_HEADER_LABELED_FIELD_RE = re.compile(
+    rf"{_LABEL_GROUP_SOURCE}[ \t]*[:：][ \t]*"
+    r"(?![^\n]{0,64}\d\s*(?:mg|mcg|ml|%|毫克|公絲|微公克))"
+    r"[^\r\n]{1,64}(?=\n)",
+    re.I,
+)
+_ADDRESS_LABELED_FIELD_RE = re.compile(
+    r"(?:地址|(?<![A-Za-z0-9])Alamat)[ \t]*[:：][ \t]*"
+    r"[^\r\n,，;；|｜]{1,80}?"
+    rf"(?:[,，;；|｜]|(?=\n|$)|(?=\s+{_LABEL_GROUP_SOURCE}[ \t]*[:：]))",
+    re.I,
+)
+_LABELED_FIELD_RE = re.compile(
+    rf"{_LABEL_GROUP_SOURCE}[ \t]*[:：][ \t]*(?:"
+    rf"(?:[A-Za-z][A-Za-z.'-]{{0,20}}|{_REDACTION_SENTINEL})"
+    rf"(?:[ \t]+(?:[A-Za-z][A-Za-z.'-]{{0,20}}|{_REDACTION_SENTINEL})){{0,3}}"
+    rf"(?:[,，;；|｜]|(?=\n|$)|(?=\s+{_LABEL_GROUP_SOURCE}[ \t]*[:：]))|"
+    rf"(?:{_REDACTION_SENTINEL}|[^\s{_REDACTION_SENTINEL},，;；、|｜/]+)[,，;；]?)",
+    re.I,
+)
+_SENTINEL_OR_WS_RE = re.compile(rf"[{_REDACTION_SENTINEL}\s]+")
+_CAPPED_TRAILING_PARTIAL_PII_RE = re.compile(
+    rf"(?:^|[ \t]+)(?:\+?\d[-\d\s]{{0,14}}|{_LABEL_GROUP_SOURCE}[ \t]*[:：]?)$",
+    re.I,
+)
+_HYPHEN_VARIANT_RE = re.compile(r"[\u2010-\u2014]")
+_MILLIGRAM_WORD_RE = re.compile(r"milligrams?\b")
+_SEARCHABLE_CHAR_RE = re.compile(r"[0-9a-z\u3400-\u9fff]")
+
+
+class RedactedDrugSearchQuery(BaseModel):
+    """公開藥品搜尋字串去識別化結果，鏡像 src/lib/medication/redactDrugSearchQueryPii.ts。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    sanitized_query: str
+    normalized_query: str
+    redacted_reasons: tuple[DrugSearchPiiRedactionReason, ...]
+    was_redacted: bool
+    is_searchable: bool
+
+
+def normalize_medication_query(raw_input: str) -> str:
+    """對齊 src/lib/medication/medicationCatalog.ts 的 normalizeMedicationQuery。"""
+    normalized = unicodedata.normalize("NFKC", raw_input).lower().strip()
+    normalized = _HYPHEN_VARIANT_RE.sub("-", normalized)
+    normalized = _MILLIGRAM_WORD_RE.sub("mg", normalized)
+    normalized = normalized.replace("毫克", "mg")
+    return _WHITESPACE_RE.sub(" ", normalized)
+
+
+def is_valid_tw_national_or_new_ui_checksum(token: str) -> bool:
+    """驗證台灣國民身分證（[A-Z][12]）或 2021 新式外來人口統一證號（[A-Z][89]）Modulo-10 檢查碼。"""
+    if _TW_CITIZEN_OR_NEW_UI_SINGLE_RE.match(token) is None:
+        return False
+    upper = token.upper()
+    code0 = TW_ID_LETTER_CODES.get(upper[0])
+    if code0 is None:
+        return False
+    d0, d1 = divmod(code0, 10)
+    weights = (8, 7, 6, 5, 4, 3, 2, 1, 1)
+    weighted_digits = sum(int(upper[idx + 1]) * weight for idx, weight in enumerate(weights))
+    total = d0 * 1 + d1 * 9 + weighted_digits
+    return total % 10 == 0
+
+
+def is_valid_tw_legacy_arc_checksum(token: str) -> bool:
+    """驗證舊式外僑居留證號（[A-Z][A-D]\\d{8}）官方 Modulo-10 加權檢查碼。"""
+    if _TW_LEGACY_ARC_SINGLE_RE.match(token) is None:
+        return False
+    upper = token.upper()
+    code0 = TW_ID_LETTER_CODES.get(upper[0])
+    code2 = TW_ID_LETTER_CODES.get(upper[1])
+    if code0 is None or code2 is None:
+        return False
+    d0, d1 = divmod(code0, 10)
+    weights = (7, 6, 5, 4, 3, 2, 1, 1)
+    total = (
+        d0 * 1
+        + d1 * 9
+        + (code2 % 10) * 8
+        + sum(int(upper[idx + 2]) * weight for idx, weight in enumerate(weights))
+    )
+    return total % 10 == 0
+
+
+def is_valid_tw_legacy_arc(token: str) -> bool:
+    """判定是否為應遮蔽之舊式居留證：須通過檢查碼且非台灣健保 10 碼西藥標準包裝尾碼。"""
+    if not is_valid_tw_legacy_arc_checksum(token):
+        return False
+    return NHI_DRUG_CODE_PACKAGE_SUFFIX_RE.match(token) is None
+
+
+def _build_display_name_pattern_sources(
+    known_display_names: Sequence[str] | None,
+) -> list[str]:
+    if not known_display_names:
+        return []
+    deduped: dict[str, str] = {}
+    for raw_name in known_display_names:
+        # 忽略單字元暱稱（如「白」「甘」），避免把「白色」或「甘草」等藥品關鍵字誤當姓名刪除。
+        compact = _WHITESPACE_RE.sub("", unicodedata.normalize("NFKC", raw_name))
+        if len(compact) < 2:
+            continue
+        key = compact.lower()
+        if key not in deduped:
+            deduped[key] = compact
+    sorted_names = sorted(deduped.values(), key=len, reverse=True)
+    patterns: list[str] = []
+    for name in sorted_names:
+        body = r"\s*".join(re.escape(ch) for ch in name)
+        if re.fullmatch(r"[\x20-\x7E]+", name) is not None:
+            patterns.append(rf"(?<![A-Za-z0-9]){body}(?![A-Za-z0-9])")
+        else:
+            patterns.append(body)
+    return patterns
+
+
+def _cap_scan_window_at_token_boundary(text: str, max_chars: int) -> tuple[str, bool]:
+    if len(text) <= max_chars:
+        return text, False
+    # 若上限切在非空白 token 中間，退回上一個空白詞界整顆丟棄，避免殘留半截證號／電話。
+    if text[max_chars].isspace():
+        return text[:max_chars], True
+    for idx in range(max_chars - 1, -1, -1):
+        if text[idx].isspace():
+            return text[:idx], True
+    return "", True
+
+
+def redact_drug_search_query_pii(
+    raw_query: str,
+    known_display_names: Sequence[str] | None = None,
+) -> RedactedDrugSearchQuery:
+    """於送出公開藥品檢索或 Embedding API 前遮蔽查詢字串中的個資，並保護 10 碼健保藥碼零誤刪。"""
+    pre_bounded, pre_capped = _cap_scan_window_at_token_boundary(
+        raw_query, MAX_RAW_PRE_COLLAPSE_LENGTH
+    )
+    pre_norm = unicodedata.normalize("NFKC", pre_bounded)
+    pre_norm = _UNICODE_DASH_RE.sub("-", pre_norm)
+    pre_norm = _MULTI_NEWLINE_RE.sub("\n", pre_norm)
+    pre_norm = _HORIZONTAL_WS_RE.sub(" ", pre_norm).strip()
+    working, scan_capped = _cap_scan_window_at_token_boundary(
+        pre_norm, MAX_DRUG_SEARCH_INPUT_SCAN_LENGTH
+    )
+    was_input_capped = pre_capped or scan_capped
+    if was_input_capped:
+        working = _CAPPED_TRAILING_PARTIAL_PII_RE.sub("", working)
+
+    reasons: list[DrugSearchPiiRedactionReason] = []
+
+    def _record_reason(reason: DrugSearchPiiRedactionReason) -> None:
+        if reason not in reasons:
+            reasons.append(reason)
+
+    # 1. 電子郵件。
+    def _sub_email(_match: re.Match[str]) -> str:
+        _record_reason("email")
+        return _REDACTION_SENTINEL
+
+    working = _DRUG_QUERY_EMAIL_RE.sub(_sub_email, working)
+
+    # 2a. 國民身分證 [12] 與新式統一證號 [89] 無條件遮蔽，保護手誤打錯一碼之使用者。
+    def _sub_citizen_id(_match: re.Match[str]) -> str:
+        _record_reason("tw_national_or_arc_id")
+        return _REDACTION_SENTINEL
+
+    working = _TW_CITIZEN_OR_NEW_UI_GLOBAL_RE.sub(_sub_citizen_id, working)
+
+    # 2b. 舊式外僑居留證 [A-Z][A-D]\d{8}：前綴含明確證號標籤時強制遮蔽；否則保護 10 碼健保藥碼。
+    def _sub_legacy_arc(match: re.Match[str]) -> str:
+        token = match.group(0)
+        start = match.start()
+        prefix_ctx = working[max(0, start - 24) : start]
+        if _EXPLICIT_ID_LABEL_BEFORE_TOKEN_RE.search(prefix_ctx) is not None:
+            _record_reason("labeled_pii")
+            return _REDACTION_SENTINEL
+        if is_valid_tw_legacy_arc(token):
+            _record_reason("tw_national_or_arc_id")
+            return _REDACTION_SENTINEL
+        return token
+
+    working = _TW_LEGACY_ARC_GLOBAL_RE.sub(_sub_legacy_arc, working)
+
+    # 3. 台灣手機、市話與印尼照護者手機（先於標籤欄位執行，確保含空白號碼整段轉為單一 sentinel）。
+    for phone_re in _DRUG_QUERY_PHONE_RES:
+
+        def _sub_phone(_match: re.Match[str]) -> str:
+            _record_reason("phone")
+            return _REDACTION_SENTINEL
+
+        working = phone_re.sub(_sub_phone, working)
+
+    # 4. 已知照護對象／家屬顯示姓名（由長到短比對，支援穿插空白且保護拉丁藥名內部子字串）。
+    for source in _build_display_name_pattern_sources(known_display_names):
+        name_re = re.compile(source, re.I)
+
+        def _sub_name(_match: re.Match[str]) -> str:
+            _record_reason("display_name")
+            return _REDACTION_SENTINEL
+
+        working = name_re.sub(_sub_name, working)
+
+    # 5. 換行獨立標籤列、地址標籤與一般標籤式個資（涵蓋換行結尾、逗號結尾與多詞路名／拉丁姓名）。
+    def _sub_labeled(_match: re.Match[str]) -> str:
+        _record_reason("labeled_pii")
+        return _REDACTION_SENTINEL
+
+    working = _MULTILINE_HEADER_LABELED_FIELD_RE.sub(_sub_labeled, working)
+    working = _ADDRESS_LABELED_FIELD_RE.sub(_sub_labeled, working)
+    working = _LABELED_FIELD_RE.sub(_sub_labeled, working)
+
+    # 6. 將 sentinel 與連續空白摺疊為單一空白後才執行 80 字截斷，絕不注入 "[REDACTED]" 污染向量。
+    collapsed = _SENTINEL_OR_WS_RE.sub(" ", working).strip()
+    was_truncated = was_input_capped or len(collapsed) > MAX_DRUG_SEARCH_QUERY_LENGTH
+    if was_truncated:
+        _record_reason("truncated")
+    capped_sanitized = collapsed[:MAX_DRUG_SEARCH_QUERY_LENGTH].strip()
+
+    normalized_query = normalize_medication_query(capped_sanitized)
+    searchable_chars = _SEARCHABLE_CHAR_RE.findall(normalized_query)
+    is_searchable = (
+        len(normalized_query) >= MIN_DRUG_SEARCH_QUERY_LENGTH
+        and len(searchable_chars) >= MIN_DRUG_SEARCH_QUERY_LENGTH
+    )
+    was_redacted = any(reason != "truncated" for reason in reasons)
+
+    return RedactedDrugSearchQuery(
+        sanitized_query=capped_sanitized if is_searchable else "",
+        normalized_query=normalized_query if is_searchable else "",
+        redacted_reasons=tuple(reasons),
+        was_redacted=was_redacted,
+        is_searchable=is_searchable,
+    )

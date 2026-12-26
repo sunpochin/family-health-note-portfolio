@@ -109,6 +109,6 @@ S2 的 R1 規則需要每筆調藥前 7 天的血壓基線，且調藥本身可�
   1. 軌跡段出現且順序正確，三語切換無漏翻。
   2. 列印預覽 A4 保留該段、去掉按鈕。**分頁是否切斷單一項目尚未驗證**：`src/index.css` 的 `break-inside: avoid` 只套在少數區塊（`.record-day`、`.record-row`、`.print-report-chart`、`.print-source-footer`、`.care-handbook-section`），軌跡與摘要的項目沒有，屬已知缺口，不是必過項目。
   3. GPT 複製文字含該段；CSV 位元組不變。
-  4. 切換病人無殘留（目前有已知問題，見 [#1027](https://github.com/sunpochin/family-health-note/issues/1027)，修復前此項預期失敗）；`/demo` 從 fixture 渲染、Network 面板零失敗請求。
+  4. 切換病人無殘留（`usePreVisitSources` 與 `BloodPressureReportPanel` 已綁定 `patientId` 並於未對齊／loading 時清空且停用匯出）；`/demo` 從 fixture 渲染、Network 面板零失敗請求。
   5. devtools 離線時顯示「無法讀取」而不是「沒有異動」。
   6. 封存病人頁維持唯讀。

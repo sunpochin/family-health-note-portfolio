@@ -4,7 +4,7 @@
 主要關聯：對應 src/lib/labResults.ts（issue #687，S4）。
 */
 import { describe, expect, test } from 'bun:test'
-import { LAB_ITEM_CODES, LAB_ITEM_META, labRangeStatus, sampledAtFromDateKey, sampledDateKey } from '../../src/lib/labResults'
+import { LAB_ITEM_CODES, LAB_ITEM_META, formatLabReferenceRange, labRangeStatus, sampledAtFromDateKey, sampledDateKey } from '../../src/lib/labResults'
 import type { PatientLabResult } from '../../src/types/database'
 
 function labResult(overrides: Partial<PatientLabResult> = {}): PatientLabResult {
@@ -60,9 +60,23 @@ describe('sampled_at ↔ calendar date key', () => {
 })
 
 describe('labRangeStatus', () => {
-  test('returns unknown when the report has no reference range', () => {
+  test('returns unknown only when both reference bounds are missing', () => {
     expect(labRangeStatus(labResult({ reference_low: null, reference_high: null }))).toBe('unknown')
-    expect(labRangeStatus(labResult({ reference_low: 3.5, reference_high: null }))).toBe('unknown')
+  })
+
+  // 台灣醫院常見單邊參考值（eGFR ≥ 60、HbA1c ≤ 6.5）：只要有任一端界線就要判讀，避免異常數值被靜默略過。
+  test('classifies one-sided lower-bound reference ranges (e.g. eGFR >= 60)', () => {
+    expect(labRangeStatus(labResult({ item_code: 'EGFR', value: 22, unit: 'mL/min/1.73m2', reference_low: 60, reference_high: null }))).toBe('below')
+    expect(labRangeStatus(labResult({ item_code: 'EGFR', value: 60, unit: 'mL/min/1.73m2', reference_low: 60, reference_high: null }))).toBe('within')
+    expect(labRangeStatus(labResult({ item_code: 'EGFR', value: 75, unit: 'mL/min/1.73m2', reference_low: 60, reference_high: null }))).toBe('within')
+    expect(labRangeStatus(labResult({ value: 0, reference_low: 0, reference_high: null }))).toBe('within')
+  })
+
+  test('classifies one-sided upper-bound reference ranges (e.g. HbA1c <= 6.5)', () => {
+    expect(labRangeStatus(labResult({ item_code: 'HBA1C', value: 10.5, unit: '%', reference_low: null, reference_high: 6.5 }))).toBe('above')
+    expect(labRangeStatus(labResult({ item_code: 'HBA1C', value: 6.5, unit: '%', reference_low: null, reference_high: 6.5 }))).toBe('within')
+    expect(labRangeStatus(labResult({ item_code: 'HBA1C', value: 5.8, unit: '%', reference_low: null, reference_high: 6.5 }))).toBe('within')
+    expect(labRangeStatus(labResult({ value: 0.1, reference_low: null, reference_high: 0 }))).toBe('above')
   })
 
   test('classifies below/within/above using this report’s own reference range', () => {
@@ -71,5 +85,16 @@ describe('labRangeStatus', () => {
     expect(labRangeStatus(labResult({ value: 5.9, reference_low: 3.5, reference_high: 5.1 }))).toBe('above')
     expect(labRangeStatus(labResult({ value: 3.5, reference_low: 3.5, reference_high: 5.1 }))).toBe('within')
     expect(labRangeStatus(labResult({ value: 5.1, reference_low: 3.5, reference_high: 5.1 }))).toBe('within')
+  })
+})
+
+describe('formatLabReferenceRange', () => {
+  test('formats two-sided, lower-only, upper-only, zero, and missing ranges consistently', () => {
+    expect(formatLabReferenceRange({ reference_low: 3.5, reference_high: 5.1 }, 1)).toBe('3.5–5.1')
+    expect(formatLabReferenceRange({ reference_low: 60, reference_high: null }, 1)).toBe('≥ 60.0')
+    expect(formatLabReferenceRange({ reference_low: null, reference_high: 6.5 }, 1)).toBe('≤ 6.5')
+    expect(formatLabReferenceRange({ reference_low: 0, reference_high: null }, 1)).toBe('≥ 0.0')
+    expect(formatLabReferenceRange({ reference_low: null, reference_high: 0 }, 1)).toBe('≤ 0.0')
+    expect(formatLabReferenceRange({ reference_low: null, reference_high: null }, 1)).toBeNull()
   })
 })

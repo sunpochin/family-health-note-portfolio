@@ -201,7 +201,9 @@ drain 持有 service role，**讀取時繞過 RLS**，所以 enqueue 當下的�
 2. 收件人**目前仍是** `personal_notification_tier = 'personal'`，**或**這一列是 Telegram 且 drain 自己重讀紀錄與量測當下的標準、以 `_shared/freeDangerDelivery.ts` 算出免費危險級（issue #1059）—— 否則 `recipient_unauthorized`。不得採信 `outbox.alert_level`（排入端寫的提示）；LINE 列即使是危險級也不免費放行。
 3. 收件人該管道**目前仍有** `user_messaging_links` 列 —— 否則 `recipient_unlinked`
 
-重讀血壓紀錄時也**必須同時以 `source_record_id` 與該列的 `patient_id` 兩個條件查詢**，不可只用 `source_record_id`。drain 讀取繞過 RLS，這是防止「紀錄與 outbox 列的病人不一致」時把某位病人的數值送給另一位病人照護者的最後一道防線（enqueue 已擋一次，這裡是縱深防禦）；查不到就寫 `failed_terminal` + `configuration_error`，不得改用單一條件重查。
+重讀血壓紀錄時也**必須同時以 `source_record_id` 與該列的 `patient_id` 兩個條件查詢**，不可只用 `source_record_id`。drain 讀取繞過 RLS，這是防止「紀錄與 outbox 列的病人不一致」時把某位病人的數值送給另一位病人照護者的最後一道防線（enqueue 已擋一次，這裡是縱深防禦）；確認查無紀錄或病人名稱（`error === null && data === null`）就寫 `failed_terminal` + `configuration_error`，不得改用單一條件重查。
+
+**暫時性 Auth／DB 錯誤與「明確查無資料」必須分流**：`getUserById`、`care_access`（含 `user_id` 綁定軌與 `user_id IS NULL` 過渡軌）、`user_messaging_links` 以及 `blood_pressure_records`／`patients` 的 `.error` 若非空，一律交由 `planPreSendReadRetry` 依 `claim_generation` 採指數退避（30s → 60s → 120s → 240s，上限 `RETRY_MAX_SECONDS`、不消耗 `attempt_count`）排回 `pending` + `configuration_error`；達 `MAX_DELIVERY_ATTEMPTS` 或越過 `created_at + DELIVERY_DEADLINE_MS` 時落成 sweeper 會告警的 `failed_terminal`（`configuration_error`／`delivery_expired`），**絕不寫成會被 sweeper 排除告警的 `recipient_unauthorized` 或 `source_withdrawn`**（避免危險血壓警報因暫時性故障無聲消失）。只有在確認 `care_access` 查詢無錯且為空時，才立刻終結為 `recipient_unauthorized`。
 
 這條是本功能最重要的資料邊界：撤銷照護權限必須立即停止健康數值外送，不能因為「通知已經排進佇列」而繼續送達給已無權限的人。`AGENTS.md` 的生理數值對象綁定不變量要求通知同樣受 `patient_id` 分區保護，而 service role 路徑只有靠這裡的明確重驗才能滿足。
 

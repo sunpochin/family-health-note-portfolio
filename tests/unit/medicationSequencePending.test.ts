@@ -1,6 +1,6 @@
 /* 檔案用途：驗證離線使用事實的持久保存、帳號／病人隔離及暫存投影。所在層：unit。主要關聯：medicationSequencePending。 */
 import { expect, test } from 'bun:test'
-import { clearPendingSequenceUse, pendingSequenceUses, persistSequenceUse, projectPendingSequenceUses, type PendingSequenceUse, markSequenceUseForReview, resolveSequenceUse, sequenceUseEvidence } from '../../src/lib/medication/medicationSequencePending'
+import { clearPendingSequenceUse, pendingSequenceUses, persistSequenceUse, projectPendingSequenceUses, type PendingSequenceUse, markSequenceUseForHoldConfirmation, markSequenceUseForReview, resolveSequenceUse, sequenceUseEvidence, shouldClearPendingSequenceUse, shouldReviewHoldRequiredSequenceUse, HOLD_STEP_RECORDED_ELSEWHERE } from '../../src/lib/medication/medicationSequencePending'
 import type { SequenceRun } from '../../src/lib/medication/medicationSequence'
 
 function storage(): Storage {
@@ -210,4 +210,57 @@ test('cross-tab edits, unknown extra keys, __proto__, owner-casing mismatch, and
     clearPendingSequenceUse(reviewItem, s)
     expect(s.getItem(storageKey)).toBe(payload)
   }
+})
+
+test('hold_required keeps sequence active, allows manual resolution, and clears once the routine step is confirmed on server', () => {
+  const s = storage()
+  persistSequenceUse(item, s)
+  markSequenceUseForHoldConfirmation(item, s)
+  const holdItem = pendingSequenceUses(item.owner, item.patient_id, s)[0]
+  expect(holdItem).toMatchObject({ status: 'hold_required', failure_code: 'medication_hold_confirmation_required', request_id: item.request_id })
+
+  const run: SequenceRun = {
+    id: 'run-a', patient_id: 'patient-a', sequence_id: 'sequence', title: 'Synthetic', care_date: '2026-10-22', status: 'active', uses: [],
+    steps: [
+      { plan_id: 'a', dose_number: 1, site: 'left eye', wait_minutes: 0, medication_name: 'A', dose_amount: 1, dosage_form: 'eye_drop', as_needed: false },
+      { plan_id: 'b', dose_number: 1, site: 'left eye', wait_minutes: 5, medication_name: 'B', dose_amount: 1, dosage_form: 'eye_drop', as_needed: false },
+    ], notify: true, notification_ready: true, next_due_at: '2026-10-22T00:05:00.000Z', created_at: item.taken_at, notification_source_changed_at: item.taken_at,
+  }
+  const [projected] = projectPendingSequenceUses([run], [holdItem])
+  expect(projected.status).toBe('active')
+  expect(projected.pending).toBeUndefined()
+  expect(projected.holdConfirmationRequired).toBe(true)
+  expect(projected.next_due_at).toBe('2026-10-22T00:05:00.000Z')
+  expect(projected.notification_ready).toBe(true)
+
+  // 同步驟若同時有 review 與 hold_required，仍以較嚴格的 review 優先。
+  const [reviewWins] = projectPendingSequenceUses([run], [holdItem, { ...item, request_id: 'req-review', status: 'review' }])
+  expect(reviewWins.status).toBe('review')
+  expect(reviewWins.pending).toBe(true)
+
+  // 藥卡確認與另一位照護者另外給藥都會產生不同 source_id，資料上無法區分；不得靜默清除，須轉 review 保留證據。
+  const otherRoutine = [{ ...run, uses: [{ source_id: 'hold-intake-uuid', source_kind: 'routine' as const, taken_at: item.taken_at, recorded_by: item.owner, interval_not_met: false }] }]
+  const otherPrn = [{ ...run, uses: [{ source_id: 'hold-prn-uuid', source_kind: 'prn' as const, taken_at: item.taken_at, recorded_by: item.owner, interval_not_met: false }] }]
+  const sameRequest = [{ ...run, uses: [{ source_id: item.request_id, source_kind: 'routine' as const, taken_at: item.taken_at, recorded_by: item.owner, interval_not_met: false }] }]
+  expect(shouldClearPendingSequenceUse(holdItem, [run])).toBe(false)
+  expect(shouldReviewHoldRequiredSequenceUse(holdItem, [run])).toBe(false)
+  expect(shouldClearPendingSequenceUse(holdItem, otherRoutine)).toBe(false)
+  expect(shouldReviewHoldRequiredSequenceUse(holdItem, otherRoutine)).toBe(true)
+  expect(shouldReviewHoldRequiredSequenceUse(holdItem, otherPrn)).toBe(true)
+  expect(shouldReviewHoldRequiredSequenceUse(holdItem, [{ ...otherRoutine[0], id: 'run-other' }])).toBe(false)
+  expect(shouldReviewHoldRequiredSequenceUse({ ...item, status: 'review' }, otherRoutine)).toBe(false)
+  // 只有明確帶同一個 request_id 的伺服器事實才能清除。
+  expect(shouldClearPendingSequenceUse(holdItem, sameRequest)).toBe(true)
+  expect(shouldReviewHoldRequiredSequenceUse(holdItem, sameRequest)).toBe(false)
+
+  // 轉 review 後保留原時間、說明與請求，並讓流程進入待核對。
+  markSequenceUseForReview(holdItem, HOLD_STEP_RECORDED_ELSEWHERE, s)
+  const reviewed = pendingSequenceUses(item.owner, item.patient_id, s)[0]
+  expect(reviewed).toMatchObject({ status: 'review', failure_code: HOLD_STEP_RECORDED_ELSEWHERE, request_id: item.request_id, taken_at: item.taken_at, reason: item.reason })
+  expect(projectPendingSequenceUses([run], [reviewed])[0].status).toBe('review')
+
+  // 若照護者當天改為暫停未實際使用，仍可填說明結束本機 hold_required 並保留證據。
+  resolveSequenceUse(reviewed, 'Held per doctor order today', s)
+  expect(pendingSequenceUses(item.owner, item.patient_id, s)).toEqual([])
+  expect(sequenceUseEvidence(item.owner, item.patient_id, s)[0]).toMatchObject({ status: 'resolved', resolution_note: 'Held per doctor order today' })
 })

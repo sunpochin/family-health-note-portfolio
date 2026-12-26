@@ -4,7 +4,7 @@
 主要關聯：src/components/system/AppLockGate.tsx（回前景時判斷要不要上鎖）、src/components/settings/AppLockSettings.tsx（開關與逾時）、
   src/lib/nativeAppLock.ts（原生 LocalAuthentication 橋接）。
 */
-import { isJsonRecord, parseStorageJson } from '../storageJson'
+import { isJsonRecord, parseStorageJson, safeRemoveStorageKey } from '../storageJson'
 import { removeMigratedStorageKey } from '../storageKeyMigration'
 import { readLocalValue, writeLocalValue } from './localPreferenceStorage'
 
@@ -14,6 +14,9 @@ const PREFERENCE_KEY = 'family-health-note.app-lock'
 const LEGACY_PREFERENCE_KEY = 'jiajianlog.app-lock'
 const LAST_BACKGROUND_AT_KEY = 'family-health-note.app-lock.last-background-at'
 const LEGACY_LAST_BACKGROUND_AT_KEY = 'jiajianlog.app-lock.last-background-at'
+// 新加入的持久化上鎖旗標（#1554 遷移後才引入，故無舊鍵）：
+// 與 lastBackgroundAt 分開存，避免上鎖期間任何路徑刷新離開時間後，冷啟動／deep-link reload 被誤判為仍在逾時內。
+const LOCKED_KEY = 'family-health-note.app-lock.locked'
 
 export const APP_LOCK_TIMEOUT_OPTIONS = [1, 5, 15, 30] as const
 export type AppLockTimeoutMinutes = typeof APP_LOCK_TIMEOUT_OPTIONS[number]
@@ -95,16 +98,50 @@ export function saveLastBackgroundAt(timestamp: number): void {
 }
 
 /**
+ * 讀取持久化的「目前處於上鎖態」旗標。
+ * 未設定或明確為 'false' 才視為未上鎖；其餘非空值（含 'true'、損毀字串）或讀取拋錯一律 fail closed 視為上鎖。
+ * 功能關閉時 shouldLockOnResume 會先回傳 false，因此不會誤鎖未啟用 App 鎖的裝置。
+ */
+export function readAppLockLocked(): boolean {
+  try {
+    const raw = globalThis.localStorage.getItem(LOCKED_KEY)
+    if (raw === null || raw === 'false') return false
+    return true
+  } catch {
+    return true
+  }
+}
+
+/**
+ * 寫入或清除持久化上鎖旗標；清除只在驗證通過（'success'）或確認裝置無密碼且關閉設定（'unavailable'）時呼叫。
+ * 解除時刪除鍵值而非寫入 'false'，避免儲存配額滿時寫入失敗；若刪除失敗，下次啟動仍維持 fail closed。
+ */
+export function saveAppLockLocked(locked: boolean): void {
+  if (locked) {
+    writeLocalValue(LOCKED_KEY, 'true')
+    return
+  }
+  try {
+    safeRemoveStorageKey(globalThis.localStorage, LOCKED_KEY)
+  } catch {
+    // 讀不到 localStorage 時不中斷當下已通過驗證的解鎖流程；若舊標記仍在，下次啟動會 fail closed 再上鎖。
+  }
+}
+
+/**
  * 判斷 App 從背景回到前景（或冷啟動）時要不要上鎖。
+ * persistedLocked 為 true 代表前一次已進入上鎖且尚未驗證成功，即使 lastBackgroundAt 很新也一律上鎖（fail closed）。
  * backgroundedAt 為 null 代表找不到進背景的時間（冷啟動前沒記到、儲存失敗）；
  * now 早於 backgroundedAt 代表裝置時鐘被往回調。兩者都無法證明「還在逾時內」，一律上鎖（fail closed）。
  */
-export function shouldLockOnResume({ preference, backgroundedAt, now }: {
+export function shouldLockOnResume({ preference, backgroundedAt, now, persistedLocked = false }: {
   preference: AppLockPreference
   backgroundedAt: number | null
   now: number
+  persistedLocked?: boolean
 }): boolean {
   if (!preference.enabled) return false
+  if (persistedLocked) return true
   if (backgroundedAt === null) return true
   const elapsed = now - backgroundedAt
   if (elapsed < 0) return true

@@ -93,12 +93,14 @@ export function flushPendingBloodPressureRecords({
   patientId,
   recordedBy,
   save,
+  shouldContinue,
 }: {
   patientId: PatientId
   recordedBy: string
   save: (record: PendingBloodPressureRecord) => Promise<unknown>
+  shouldContinue?: () => boolean
 }): Promise<PendingBloodPressureFlushResult> {
-  return queue.flush({ patientId, recordedBy, save })
+  return queue.flush({ patientId, recordedBy, save, shouldContinue })
 }
 
 /** 這個帳號在這台裝置上所有病人的待送血壓（issue #1125）；只拿來算筆數與補送，不得把別人的數值畫在目前病人的畫面上（§ 3.5）。 */
@@ -122,10 +124,12 @@ export function flushAllPendingBloodPressureRecords({
   recordedBy,
   firstPatientId,
   save,
+  shouldContinue,
 }: {
   recordedBy: string
   firstPatientId?: PatientId
   save: (record: PendingBloodPressureRecord) => Promise<unknown>
+  shouldContinue?: () => boolean
 }): Promise<PendingBloodPressureFlushResult> {
-  return queue.flushAll({ recordedBy, firstPatientId, save })
+  return queue.flushAll({ recordedBy, firstPatientId, save, shouldContinue })
 }

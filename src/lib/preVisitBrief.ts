@@ -24,7 +24,7 @@ import type { CareDueReminder } from './careDueReminders'
 import { REMINDER_TYPE_META, computeRemainingDays } from './careDueReminders'
 import type { PreVisitSourceStatuses } from './preVisitSources'
 import type { PatientLabResult } from '../types/database'
-import { LAB_ITEM_META, labRangeStatus } from './labResults'
+import { LAB_ITEM_META, formatLabReferenceRange, labRangeStatus } from './labResults'
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -283,8 +283,10 @@ function buildR5Items(labResults: PatientLabResult[], events: TrajectoryEvent[])
     const sampledAtMs = dayjs(result.sampled_at).valueOf()
     const dateLabel = dayjs(result.sampled_at).tz(TZ).format('YYYY-MM-DD')
     const valueText = result.value.toFixed(meta.decimals)
-    const lowText = (result.reference_low as number).toFixed(meta.decimals)
-    const highText = (result.reference_high as number).toFixed(meta.decimals)
+    // 單邊參考值（如 eGFR ≥ 60、HbA1c ≤ 6.5）另一端為 null，不能直接轉型 number 呼叫 .toFixed()；
+    // 共用 formatLabReferenceRange 依實際存在的界線組出區間文字，兩端皆空時直接略過以防非預期資料。
+    const rangeText = formatLabReferenceRange(result, meta.decimals)
+    if (rangeText == null) return []
     const direction = status === 'below'
       ? { id: 'di bawah', zh: '低於', en: 'below' }
       : { id: 'di atas', zh: '高於', en: 'above' }
@@ -302,9 +304,9 @@ function buildR5Items(labResults: PatientLabResult[], events: TrajectoryEvent[])
       ruleId: 'R5' as const, priority: 1, occurredAt: result.sampled_at,
       relatedMedicationId: null, dedupeId: result.id,
       observation: {
-        id: `${dateLabel} ${meta.label.id} ${valueText}${meta.unit}, ${direction.id} rentang referensi laporan ${lowText}–${highText}.${evidenceText.id}`,
-        zh: `${dateLabel} ${meta.label.zh}為 ${valueText}${meta.unit}，${direction.zh}報告參考值 ${lowText}–${highText}。${evidenceText.zh}`,
-        en: `${dateLabel} ${meta.label.en} was ${valueText}${meta.unit}, ${direction.en} the report's reference range of ${lowText}–${highText}.${evidenceText.en}`,
+        id: `${dateLabel} ${meta.label.id} ${valueText}${meta.unit}, ${direction.id} rentang referensi laporan ${rangeText}.${evidenceText.id}`,
+        zh: `${dateLabel} ${meta.label.zh}為 ${valueText}${meta.unit}，${direction.zh}報告參考值 ${rangeText}。${evidenceText.zh}`,
+        en: `${dateLabel} ${meta.label.en} was ${valueText}${meta.unit}, ${direction.en} the report's reference range of ${rangeText}.${evidenceText.en}`,
       },
       question: confirmQuestion({
         id: `apakah hasil ${meta.label.id} ini memerlukan tindak lanjut?`,

@@ -40,6 +40,7 @@ import { MedicationWeekView } from '../components/MedicationWeekView'
 import { PrnMedicationSection } from '../components/PrnMedicationSection'
 import { MedicationSequenceSection } from '../components/MedicationSequenceSection'
 import { pendingSequenceUses } from '../../../lib/medication/medicationSequencePending'
+import { announceSequenceChange } from '../../../lib/medication/medicationSequenceStore'
 import { common, useI18n, type LocalizedText } from '../../../lib/i18n'
 import { ModuleTrendSection } from '../../../components/daily-care/ModuleTrendSection'
 
@@ -635,6 +636,8 @@ export function MedicationPage({ manageablePatients, ownPatientId, selectedPatie
               // RPC 已成功先重讀事實；標記清理等鎖後執行，不能把已保存的事實說成未保存。
               setPlanRefreshVersion(value => value + 1)
               if (action !== 'correction' && action !== 'taken') return
+              // 條件藥卡寫入或更正後立即通知用藥順序區與頂端提示刷新，讓 hold_required 轉為待核對（確認是否同一次使用）並同步倒數。
+              announceSequenceChange(selectedPatientId)
               const requestView = { patientId: selectedPatientId, date: today }
               const requestOwner = userEmail
               void pendingDoses.discardWithdrawal(plan.id, doseNumber, today).catch(() => false).then(cleared => {

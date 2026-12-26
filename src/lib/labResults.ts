@@ -11,7 +11,7 @@ import { LAB_ITEM_META } from './labItemMeta'
 
 export type { LabItemCode, LabResultSource, PatientLabResult } from '../types/database'
 export type { LabRangeStatus } from './labItemMeta'
-export { LAB_ITEM_META, LAB_ITEM_CODES, labRangeStatus, sampledAtFromDateKey, sampledDateKey } from './labItemMeta'
+export { LAB_ITEM_META, LAB_ITEM_CODES, formatLabReferenceRange, labRangeStatus, sampledAtFromDateKey, sampledDateKey } from './labItemMeta'
 
 export interface CreateLabResultInput {
   patientId: string

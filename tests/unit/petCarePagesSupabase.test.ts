@@ -10,42 +10,57 @@ import { fire, findAll, findButton, textContent } from './helpers/elementTree'
 installReactHookHarness()
 
 type QueryResult = { data: unknown; error: unknown }
-type Write = { table: string; operation: 'insert' | 'update'; payload: unknown }
+type Filter = [column: string, value: unknown]
+type Write = { table: string; operation: 'insert' | 'update'; payload: unknown; filters: Filter[] }
 
 const readResults: Record<string, QueryResult> = {}
+let customReadHandler: ((table: string, filters: Filter[]) => Promise<QueryResult>) | null = null
 let writeResult: QueryResult = { data: null, error: null }
+let customWriteHandler: ((write: Write) => Promise<QueryResult>) | null = null
 let rpcResult: { error: unknown } = { error: null }
 const writes: Write[] = []
 const rpcCalls: Array<{ name: string; args: unknown }> = []
 
-function resultFor(table: string, mode: 'read' | 'write'): QueryResult {
-  return mode === 'write' ? writeResult : (readResults[table] ?? { data: [], error: null })
+function resultFor(table: string, mode: 'read' | 'write', filters: Filter[], write?: Write): Promise<QueryResult> {
+  if (mode === 'write') {
+    return customWriteHandler && write ? customWriteHandler(write) : Promise.resolve(writeResult)
+  }
+  return customReadHandler ? customReadHandler(table, filters) : Promise.resolve(readResults[table] ?? { data: [], error: null })
 }
 
 const supabase = {
   from(table: string) {
     let mode: 'read' | 'write' = 'read'
+    const filters: Filter[] = []
+    let currentWrite: Write | undefined
     const chain: Record<string, (...args: unknown[]) => unknown> = {}
     chain.select = (..._args) => chain
-    chain.eq = (..._args) => chain
+    chain.eq = (column: unknown, value: unknown) => {
+      const filter: Filter = [String(column), value]
+      filters.push(filter)
+      if (currentWrite) currentWrite.filters.push(filter)
+      return chain
+    }
     chain.gte = (..._args) => chain
     chain.lte = (..._args) => chain
     chain.lt = (..._args) => chain
     chain.order = (..._args) => chain
     chain.insert = (payload: unknown) => {
       mode = 'write'
-      writes.push({ table, operation: 'insert', payload })
+      currentWrite = { table, operation: 'insert', payload, filters: [...filters] }
+      writes.push(currentWrite)
       return chain
     }
     chain.update = (payload: unknown) => {
       mode = 'write'
-      writes.push({ table, operation: 'update', payload })
+      currentWrite = { table, operation: 'update', payload, filters: [...filters] }
+      writes.push(currentWrite)
       return chain
     }
-    chain.maybeSingle = () => Promise.resolve(resultFor(table, mode))
-    chain.single = () => Promise.resolve(resultFor(table, mode))
+    chain.maybeSingle = () => resultFor(table, mode, filters, currentWrite)
+    chain.single = () => resultFor(table, mode, filters, currentWrite)
     // 為什麼保留 thenable：頁面有些查詢以 order 結尾、有些寫入以 insert 結尾，兩者都直接 await chain。
-    chain.then = (onFulfilled?: (value: unknown) => unknown, onRejected?: (reason: unknown) => unknown) => Promise.resolve(resultFor(table, mode)).then(onFulfilled, onRejected)
+    chain.then = (onFulfilled?: (value: unknown) => unknown, onRejected?: (reason: unknown) => unknown) => resultFor(table, mode, filters, currentWrite).then(onFulfilled, onRejected)
     return chain
   },
   rpc(name: string, args: unknown) {
@@ -98,6 +113,8 @@ function resetResults() {
     pet_blood_glucose_target_ranges: { data: null, error: null },
   })
   writeResult = { data: null, error: null }
+  customReadHandler = null
+  customWriteHandler = null
   rpcResult = { error: null }
   writes.length = 0
   rpcCalls.length = 0
@@ -179,8 +196,63 @@ describe('formal Supabase pet-care pages', () => {
     updateView.act(() => fire(input(updateView.current, '例：1'), 'onChange', { target: { value: '3' } }))
     updateView.act(() => fire(form(updateView.current), 'onSubmit', { preventDefault: () => undefined }))
     await flush()
-    expect(writes[0]).toMatchObject({ table: 'pet_digestion_records', operation: 'update', payload: { defecation_count: 3 } })
+    expect(writes[0]).toMatchObject({
+      table: 'pet_digestion_records',
+      operation: 'update',
+      payload: { defecation_count: 3 },
+      filters: [['id', 'digestion-1'], ['patient_id', props.patientId]],
+    })
     updateView.unmount()
+  })
+
+  test('clears digestion state on patient switch, blocks save on load failure, and ignores stale updates', async () => {
+    let currentPatientId = 'patient-a'
+    let resolvePatientBRead!: (value: QueryResult) => void
+    const recordA = { id: 'digestion-a', patient_id: 'patient-a', defecation_count: 2, vomiting_count: 1, stool_score: 4, created_at: '2026-09-09T00:00:00Z' }
+    customReadHandler = (_table, filters) => {
+      const pid = filters.find(([col]) => col === 'patient_id')?.[1]
+      if (pid === 'patient-a') return Promise.resolve({ data: recordA, error: null })
+      return new Promise(resolve => { resolvePatientBRead = resolve })
+    }
+    const view = renderHook(() => PetDigestionPage({ patientId: currentPatientId, userEmail: props.userEmail }), { defaultContext: context })
+    await flush()
+    expect(input(view.current, '例：1').props.value).toBe(2)
+
+    currentPatientId = 'patient-b'
+    view.rerender()
+    expect(input(view.current, '例：1').props.value).toBe('')
+    expect(findButton(view.current, '儲存').props.disabled).toBe(true)
+    expect(textContent(view.current)).not.toContain('目前正在修改今天已存的紀錄')
+
+    resolvePatientBRead({ data: null, error: new Error('load failed') })
+    await flush()
+    expect(textContent(view.current)).toContain('暫時無法讀取資料')
+    expect(findButton(view.current, '儲存').props.disabled).toBe(true)
+    view.act(() => fire(form(view.current), 'onSubmit', { preventDefault: () => undefined }))
+    await flush()
+    expect(writes).toEqual([])
+    view.unmount()
+
+    resetResults()
+    currentPatientId = 'patient-a'
+    let resolveUpdate!: (value: QueryResult) => void
+    readResults.pet_digestion_records = { data: recordA, error: null }
+    customWriteHandler = () => new Promise(resolve => { resolveUpdate = resolve })
+    const raceView = renderHook(() => PetDigestionPage({ patientId: currentPatientId, userEmail: props.userEmail }), { defaultContext: context })
+    await flush()
+    raceView.act(() => fire(input(raceView.current, '例：1'), 'onChange', { target: { value: '5' } }))
+    raceView.act(() => fire(form(raceView.current), 'onSubmit', { preventDefault: () => undefined }))
+    expect(writes[0]?.filters).toEqual([['id', 'digestion-a'], ['patient_id', 'patient-a']])
+
+    readResults.pet_digestion_records = { data: null, error: null }
+    currentPatientId = 'patient-b'
+    raceView.rerender()
+    await flush()
+    resolveUpdate({ data: { ...recordA, defecation_count: 5 }, error: null })
+    await flush()
+    expect(input(raceView.current, '例：1').props.value).toBe('')
+    expect(textContent(raceView.current)).not.toContain('已儲存。')
+    raceView.unmount()
   })
 
   test('shows digestion validation and database errors', async () => {
@@ -290,16 +362,81 @@ describe('formal Supabase pet-care pages', () => {
     updateView.act(() => fire(input(updateView.current, '例：250'), 'onChange', { target: { value: '300' } }))
     updateView.act(() => fire(form(updateView.current), 'onSubmit', { preventDefault: () => undefined }))
     await flush()
-    expect(writes[0]).toMatchObject({ table: 'pet_liquid_intake_records', operation: 'update', payload: { water_intake_ml: 300 } })
+    expect(writes[0]).toMatchObject({
+      table: 'pet_liquid_intake_records',
+      operation: 'update',
+      payload: { water_intake_ml: 300 },
+      filters: [['id', 'liquid-1'], ['patient_id', props.patientId]],
+    })
     updateView.unmount()
+  })
+
+  test('clears liquid state on patient switch, blocks save on load failure, and ignores stale updates', async () => {
+    let currentPatientId = 'patient-a'
+    let resolvePatientBRead!: (value: QueryResult) => void
+    const recordA = { id: 'liquid-a', patient_id: 'patient-a', water_intake_ml: 220, urination_count: 3, litter_box_urine_clumps: 2, created_at: '2026-09-09T00:00:00Z' }
+    customReadHandler = (_table, filters) => {
+      const pid = filters.find(([col]) => col === 'patient_id')?.[1]
+      if (pid === 'patient-a') return Promise.resolve({ data: recordA, error: null })
+      return new Promise(resolve => { resolvePatientBRead = resolve })
+    }
+    const view = renderHook(() => PetLiquidIntakePage({ patientId: currentPatientId, userEmail: props.userEmail }), { defaultContext: context })
+    await flush()
+    expect(input(view.current, '例：250').props.value).toBe(220)
+
+    currentPatientId = 'patient-b'
+    view.rerender()
+    expect(input(view.current, '例：250').props.value).toBe('')
+    expect(findButton(view.current, '儲存').props.disabled).toBe(true)
+    expect(textContent(view.current)).not.toContain('目前正在修改今天已存的紀錄')
+
+    resolvePatientBRead({ data: null, error: new Error('load failed') })
+    await flush()
+    expect(textContent(view.current)).toContain('暫時無法讀取資料')
+    expect(findButton(view.current, '儲存').props.disabled).toBe(true)
+    view.act(() => fire(form(view.current), 'onSubmit', { preventDefault: () => undefined }))
+    await flush()
+    expect(writes).toEqual([])
+    view.unmount()
+
+    resetResults()
+    currentPatientId = 'patient-a'
+    let resolveUpdate!: (value: QueryResult) => void
+    readResults.pet_liquid_intake_records = { data: recordA, error: null }
+    customWriteHandler = () => new Promise(resolve => { resolveUpdate = resolve })
+    const raceView = renderHook(() => PetLiquidIntakePage({ patientId: currentPatientId, userEmail: props.userEmail }), { defaultContext: context })
+    await flush()
+    raceView.act(() => fire(input(raceView.current, '例：250'), 'onChange', { target: { value: '350' } }))
+    raceView.act(() => fire(form(raceView.current), 'onSubmit', { preventDefault: () => undefined }))
+    expect(writes[0]?.filters).toEqual([['id', 'liquid-a'], ['patient_id', 'patient-a']])
+
+    readResults.pet_liquid_intake_records = { data: null, error: null }
+    currentPatientId = 'patient-b'
+    raceView.rerender()
+    await flush()
+    resolveUpdate({ data: { ...recordA, water_intake_ml: 350 }, error: null })
+    await flush()
+    expect(input(raceView.current, '例：250').props.value).toBe('')
+    expect(textContent(raceView.current)).not.toContain('已儲存。')
+    raceView.unmount()
   })
 
   test('handles liquid load/save errors and empty validation', async () => {
     readResults.pet_liquid_intake_records = { data: null, error: new Error('load failed') }
+    const loadErrorView = renderHook(() => PetLiquidIntakePage(props), { defaultContext: context })
+    await flush()
+    expect(textContent(loadErrorView.current)).toContain('暫時無法讀取資料')
+    expect(findButton(loadErrorView.current, '儲存').props.disabled).toBe(true)
+    loadErrorView.act(() => fire(form(loadErrorView.current), 'onSubmit', { preventDefault: () => undefined }))
+    expect(writes).toEqual([])
+    loadErrorView.unmount()
+
+    resetResults()
     const view = renderHook(() => PetLiquidIntakePage(props), { defaultContext: context })
     await flush()
     view.act(() => fire(form(view.current), 'onSubmit', { preventDefault: () => undefined }))
     expect(textContent(view.current)).toContain('請至少輸入一個值')
+    expect(writes).toEqual([])
     view.unmount()
 
     resetResults()

@@ -3,6 +3,7 @@
 所在層：src/lib/medication；純函式資料與消毒示範模組，不呼叫網路或真實 Edge Function。
 主要關聯：medicationAiDraft.ts（共用 parseMedicationAiDraftResponse 與 draftMatchesPatient 契約驗證）、MedicationAiDraftSection.tsx（Demo 模式互動沙盒按鈕呼叫端）。
 */
+import type { LocalizedText } from '../i18n'
 import {
   draftMatchesPatient,
   parseMedicationAiDraftResponse,
@@ -194,5 +195,45 @@ export function runDemoAiSafetyScenario(
     scenarioId,
     response: validatedResponse,
     audit,
+  }
+}
+
+// 展示模式的固定示範結果：這張照片內容完全不會被讀取，選了任何圖片都套用同一份劇本。
+// 內容刻意對齊 demoData.ts 既有故事裡王美玲已經在吃的降壓藥（Concor、Exforge），讓訪客切回
+// 每日照護分頁時，藥單卡片上看到的名字跟這裡「AI 讀到的」是同一組，不會產生「這是另一個世界」的違和感。
+// 第二筆刻意給 confidence: 'low'，順便示範低信心警示卡長什麼樣子——訪客不用真的拍到一張模糊照片才看得到。
+export function buildDemoScriptedDraft(patientId: string): MedicationAiDraftResponse {
+  return {
+    patientId,
+    items: [
+      { brandName: 'Concor', genericName: 'Bisoprolol', strengthLabel: '5 mg', dosageForm: 'tablet', doseAmount: 0.5, timesPerDay: 1, timingHint: 'Pagi setelah makan', confidence: 'high' },
+      { brandName: 'Exforge', genericName: 'Amlodipine / Valsartan', strengthLabel: '5/80 mg', dosageForm: 'tablet', doseAmount: 0.5, timesPerDay: 1, timingHint: null, confidence: 'low' },
+    ],
+  }
+}
+
+export const DEMO_RESULT_BADGE: LocalizedText = {
+  id: 'Hasil contoh — tidak benar-benar memanggil AI',
+  zh: '示範結果，未實際呼叫 AI',
+  en: 'Sample result — no AI call was made',
+}
+
+export const DEMO_SCENARIO_LABELS: Record<DemoAiScenarioId, LocalizedText> = {
+  standard: { id: 'Contoh dua obat', zh: '標準雙藥示範', en: 'Sample two-drug bag' },
+  guardrail: { id: 'Uji batas aman', zh: '安全防呆測試', en: 'Safety guardrail test' },
+  patient_mismatch: { id: 'Uji blokir beda pasien', zh: '跨病人攔截測試', en: 'Patient-switch guard' },
+}
+
+export const DEMO_PATIENT_MISMATCH_NOTICE: LocalizedText = {
+  id: 'Hasil terlambat untuk pasien lain dibuang otomatis agar tidak salah isi ke pasien ini.',
+  zh: '已攔截並丟棄屬於其他病人的遲到 AI 草稿（病人綁定防呆），未填入目前表單。',
+  en: 'Blocked and discarded a late AI draft belonging to another patient so it cannot overwrite the current form.',
+}
+
+export function demoAuditSummaryText(audit: DemoAiSafetyAudit): LocalizedText {
+  return {
+    id: `Hasil bersih: ${audit.rejectedOutOfRangeDoses} dosis di luar batas dikosongkan (tidak dibatasi paksa), ${audit.redactedNameFields} kolom nama disensor.`,
+    zh: `安全攔截摘要：${audit.rejectedOutOfRangeDoses} 筆越界劑量已退回空白（拒絕夾值）、${audit.redactedNameFields} 欄病人姓名已去識別化。`,
+    en: `Safety check summary: ${audit.rejectedOutOfRangeDoses} out-of-range dose(s) cleared to blank (never clamped), ${audit.redactedNameFields} patient-name field(s) redacted.`,
   }
 }

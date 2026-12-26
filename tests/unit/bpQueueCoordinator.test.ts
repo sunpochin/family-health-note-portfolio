@@ -15,7 +15,7 @@ import { renderWithBloodPressureQueue } from './helpers/bloodPressureQueueHarnes
 installReactHookHarness()
 
 // ── 注入的 fetch：錯誤物件一律由 postgrest-js 自己產生，不自己捏形狀 ─────────────────────
-interface RecordedRequest { method: string; url: string; body: Record<string, unknown> | undefined }
+interface RecordedRequest { method: string; url: string; body: Record<string, unknown> | undefined; signal?: AbortSignal | null }
 const requests: RecordedRequest[] = []
 let respond: (request: RecordedRequest) => Response | Promise<Response> = () => { throw new TypeError('Failed to fetch') }
 
@@ -27,6 +27,7 @@ const client = createClient('https://example.supabase.co', 'test-anon-key', {
         method: init?.method ?? 'GET',
         url: String(input),
         body: typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : undefined,
+        signal: init?.signal,
       }
       requests.push(request)
       return respond(request)
@@ -88,6 +89,7 @@ mock.module('../../src/hooks/usePendingWriteFlush', () => ({
 }))
 
 const { enqueuePendingBloodPressureRecord, readAllPendingBloodPressureRecords } = await import('../../src/lib/bloodPressurePendingQueue')
+const { clearSessionPhiStorage } = await import('../../src/lib/sessionPhiCleanup')
 const { useBloodPressureInputForm } = await import('../../src/features/vitals/hooks/useBloodPressureInputForm')
 const { useBloodPressureQueueCoordinator } = await import('../../src/features/vitals/hooks/useBloodPressureQueueCoordinator')
 const { BloodPressureQueueContext } = await import('../../src/features/vitals/hooks/BloodPressureQueueProvider')
@@ -668,5 +670,153 @@ describe('Codex App independent review of PR #1218 (474ff896)', () => {
       if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument)
       else Reflect.deleteProperty(globalThis, 'document')
     }
+  })
+})
+
+describe('session isolation and drain cancellation', () => {
+  test('aborts in-flight flush, stops later queued records, and skips notification when unmounted', async () => {
+    queue('patient-a', 'a-1', 150, 95, { family_alert: true })
+    queue('patient-b', 'b-1', 160, 100, { family_alert: true })
+
+    let firstAborted = false
+    let releaseFirst = () => {}
+    const gate = new Promise<void>(resolve => { releaseFirst = resolve })
+    respond = async request => {
+      if (request.body?.id === 'a-1') {
+        request.signal?.addEventListener('abort', () => { firstAborted = true }, { once: true })
+        await gate
+      }
+      return new Response(null, { status: 201 })
+    }
+
+    const coordinator = mountCoordinator('patient-a')
+    const syncPromise = latestFlushParams!.sync()
+    for (let i = 0; i < 6 && bpInserts().length === 0; i += 1) await flush()
+    expect(bpInserts().map(r => r.body?.id)).toEqual(['a-1'])
+
+    coordinator.unmount()
+    releaseFirst()
+    expect(await syncPromise).toBe(true)
+    await flush()
+
+    expect(firstAborted).toBe(true)
+    expect(bpInserts().map(r => r.body?.id)).toEqual(['a-1'])
+    expect(notifyCalls).toEqual([])
+    expect(readAllPendingBloodPressureRecords(CAREGIVER).map(r => r.id).sort()).toEqual(['a-1', 'b-1'])
+  })
+
+  test('invalidates User A drain across A→B and A→B→A account switches and hides User A records on User B first render', async () => {
+    const OTHER_CAREGIVER = 'other@example.com'
+    queue('patient-a', 'a-1', 150, 95, { family_alert: true })
+    queue('patient-a', 'a-2', 160, 100, { family_alert: true })
+
+    let firstAborted = false
+    let releaseFirst = () => {}
+    const gate = new Promise<void>(resolve => { releaseFirst = resolve })
+    respond = async request => {
+      if (request.body?.id === 'a-1') {
+        request.signal?.addEventListener('abort', () => { firstAborted = true }, { once: true })
+        await gate
+      }
+      return new Response(null, { status: 201 })
+    }
+
+    let activeEmail = CAREGIVER
+    const coordinator = renderHook(() => useBloodPressureQueueCoordinator({ patientId: 'patient-a', userEmail: activeEmail }))
+    const aSyncPromise = latestFlushParams!.sync()
+    for (let i = 0; i < 6 && bpInserts().length === 0; i += 1) await flush()
+    expect(bpInserts().map(r => r.body?.id)).toEqual(['a-1'])
+
+    activeEmail = OTHER_CAREGIVER
+    coordinator.rerender()
+    // B 的第一次 render 不可殘留 A 的待送清單。
+    expect(coordinator.current.records).toEqual([])
+    await flush()
+    activeEmail = CAREGIVER
+    coordinator.rerender()
+    releaseFirst()
+    expect(await aSyncPromise).toBe(true)
+    await flush()
+
+    expect(firstAborted).toBe(true)
+    expect(bpInserts().map(r => r.body?.id)).toEqual(['a-1'])
+    expect(notifyCalls).toEqual([])
+    expect(readAllPendingBloodPressureRecords(CAREGIVER).map(r => r.id).sort()).toEqual(['a-1', 'a-2'])
+    coordinator.unmount()
+  })
+
+  test('clearSessionPhiStorage mid-flush aborts the request and prevents re-writing notified state or sending notifications', async () => {
+    queue('patient-a', 'a-1', 175, 105, { family_alert: true })
+    let releaseFirst = () => {}
+    const gate = new Promise<void>(resolve => { releaseFirst = resolve })
+    respond = async () => {
+      await gate
+      return new Response(null, { status: 201 })
+    }
+
+    const coordinator = mountCoordinator('patient-a')
+    const syncPromise = latestFlushParams!.sync()
+    for (let i = 0; i < 6 && bpInserts().length === 0; i += 1) await flush()
+
+    clearSessionPhiStorage()
+    releaseFirst()
+    expect(await syncPromise).toBe(true)
+    await flush()
+
+    expect(notifyCalls).toEqual([])
+    expect(readAllPendingBloodPressureRecords(CAREGIVER)).toEqual([])
+    coordinator.unmount()
+  })
+
+  test('preserves late sendTelegramNotification failures across same-account remounts but drops them on teardown or account switch', async () => {
+    queue('patient-a', 'a-remount-notify', 185, 105, { family_alert: true })
+    let releaseNotify = holdNotification('a-remount-notify', { ok: true, sharedTelegram: 'failed' })
+    let coordinator = mountCoordinator('patient-a')
+    accept()
+    expect(await latestFlushParams!.sync()).toBe(true)
+    await flush()
+    expect(notifyCalls.map(call => call.recordId)).toEqual(['a-remount-notify'])
+
+    // 模擬 refreshIdentity() 造成同帳號暫時卸載：不得吞掉已移出佇列那筆的通知失敗。
+    coordinator.unmount()
+    releaseNotify()
+    await flush()
+    expect(stored.has(notifyProblemKey('patient-a'))).toBe(true)
+    const remounted = mountCoordinator('patient-a')
+    expect(remounted.current.notifyProblems).toEqual(['patient-a'])
+    remounted.unmount()
+
+    // 若已觸發 clearSessionPhiStorage()（登出／刪帳），晚到的通知結果必須丟棄。
+    stored.clear()
+    notifyCalls.length = 0
+    queue('patient-a', 'a-signout-notify', 185, 105, { family_alert: true })
+    releaseNotify = holdNotification('a-signout-notify', { ok: true, sharedTelegram: 'failed' })
+    coordinator = mountCoordinator('patient-a')
+    expect(await latestFlushParams!.sync()).toBe(true)
+    await flush()
+    clearSessionPhiStorage()
+    releaseNotify()
+    await flush()
+    expect(stored.has(notifyProblemKey('patient-a'))).toBe(false)
+    coordinator.unmount()
+
+    // 若已切換至另一帳號（含 A→B→A），晚到的通知結果同樣必須丟棄。
+    stored.clear()
+    notifyCalls.length = 0
+    queue('patient-a', 'a-switch-notify', 185, 105, { family_alert: true })
+    releaseNotify = holdNotification('a-switch-notify', { ok: true, sharedTelegram: 'failed' })
+    let activeEmail = CAREGIVER
+    const switcher = renderHook(() => useBloodPressureQueueCoordinator({ patientId: 'patient-a', userEmail: activeEmail }))
+    expect(await latestFlushParams!.sync()).toBe(true)
+    await flush()
+    activeEmail = 'other@example.com'
+    switcher.rerender()
+    await flush()
+    activeEmail = CAREGIVER
+    switcher.rerender()
+    releaseNotify()
+    await flush()
+    expect(stored.has(notifyProblemKey('patient-a'))).toBe(false)
+    switcher.unmount()
   })
 })

@@ -31,8 +31,10 @@ docs/features/pre-visit-brief.md、docs/product/nhi-health-passbook-integration.
   前端寫入契約見 [`data-model.md`](../architecture/data-model.md)「前端寫入契約」。
 - 採檢日一律以**台北日曆日**解讀（`sampledAtFromDateKey`／`sampledDateKey`）：畫面上是「日期」不是時刻，若走瀏覽器時區，
   台北使用者每編輯存一次就會往前漂一天（獨立複審抓到的資料漂移）。
-- 範圍判讀 `labRangeStatus`：只用**該筆報告自己的** `reference_low`／`reference_high` 分成 `below／within／above`；缺任一端回
-  `unknown`，頁面顯示「無參考值可分類」，不分類、不進 R5。刻意不採用全域參考值表（等於把醫療門檻寫進程式，踩 SaMD 線）。
+- 範圍判讀 `labRangeStatus`：只用**該筆報告自己的** `reference_low`／`reference_high` 分成 `below／within／above`；僅有單邊參考值
+  （如 eGFR `≥ 60`、HbA1c `≤ 6.5`）時依存在的一側判讀，只有兩端皆缺才回 `unknown`（頁面顯示「無參考值可分類」，不分類、不進 R5）。
+  區間文字統一由 `formatLabReferenceRange` 組裝（雙邊 `low–high`、僅下限 `≥ low`、僅上限 `≤ high`、兩端皆缺回 `null`），供 `LabResultsPage` 與 R5 共用。
+  刻意不採用全域參考值表（等於把醫療門檻寫進程式，踩 SaMD 線）。
 
 ## 資料表 `patient_lab_results`
 

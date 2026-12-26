@@ -38,6 +38,7 @@ export type SequenceUse = {
 
 export type SequenceRun = {
   pending?: boolean
+  holdConfirmationRequired?: boolean
   id: string
   patient_id: string
   sequence_id: string

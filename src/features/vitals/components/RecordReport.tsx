@@ -14,7 +14,7 @@ import type { BpRecord } from '../../../types/database'
 import { Icon } from '../../../components/ui/Icon'
 import { ALERT_BAR_CLASS, ALERT_ICON, ALERT_SOFT_CHIP_CLASS, alertLabelText, alertTone } from '../../../lib/alertPresentation'
 import { useBpEvaluator, type StandardAwareEvaluation } from '../hooks/useBpEvaluator'
-import { SESSION_LABELS } from '../../../lib/dashboardStats'
+import { countHighBpAlerts, countLowBpAlerts, SESSION_LABELS } from '../../../lib/dashboardStats'
 import { buildRecordReportModel, bpStandardsUsed, reportWindow, REPORT_TIMEZONE } from '../../../lib/recordReport'
 import { formatDoseAmountLocalized, formatMedicationDisplayName, type MedicationPlanView } from '../../../lib/medication/medications'
 import { compareMedicationSlots, medicationSlotText } from '../../../lib/medication/medicationSchedule'
@@ -204,7 +204,8 @@ export function RecordReport({ records, subjectLabel, selectedDays, isOfflineDat
           <SummaryCard
             label={text({ id: 'Perlu dilihat', zh: '需留意', en: 'Needs attention' })}
             value={String(model.flaggedCount)}
-            detail={`↑ ${model.summary.alertCounts.warning + model.summary.alertCounts.danger} · ↓ ${model.summary.alertCounts['warning-low'] + model.summary.alertCounts['danger-low']} · ♥ ${model.summary.pulseWarningCount}`}
+            // 統一透過 dashboardStats helper 納入 off-target／below-target，避免需留意總數與 ↑↓ 明細自相矛盾。
+            detail={`↑ ${countHighBpAlerts(model.summary.alertCounts)} · ↓ ${countLowBpAlerts(model.summary.alertCounts)} · ♥ ${model.summary.pulseWarningCount}`}
             tone={model.flaggedCount > 0 ? 'amber' : 'emerald'}
           />
         </div>

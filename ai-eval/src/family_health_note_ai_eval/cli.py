@@ -24,6 +24,7 @@ from family_health_note_ai_eval.benchmark import (
     format_dry_run_markdown,
     run_live_gemini_benchmark,
     run_offline_replay_benchmark,
+    run_openai_compat_benchmark,
 )
 from family_health_note_ai_eval.dataset import ALL_SUITES, SuiteName
 from family_health_note_ai_eval.runner import (
@@ -124,6 +125,22 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="選填：每百萬 output tokens 美金單價（僅用於換算預估／報表費用）",
     )
+    parser.add_argument(
+        "--provider",
+        choices=("gemini", "openai-compat"),
+        default="gemini",
+        help="搭配 --benchmark 使用；選擇雲端 gemini 或 openai-compat（Ollama / vLLM / llama.cpp）",
+    )
+    parser.add_argument(
+        "--base-url",
+        default=None,
+        help="搭配 --provider openai-compat 使用之 API base URL（例如 http://127.0.0.1:11434/v1）",
+    )
+    parser.add_argument(
+        "--text-only",
+        action="store_true",
+        help="搭配 --provider openai-compat 使用；僅跑純文字題以評測不支援視覺的地端模型",
+    )
     return parser
 
 
@@ -182,6 +199,29 @@ def _handle_benchmark(args: argparse.Namespace) -> int:
             input_price_per_1m=args.input_price_per_1m,
             output_price_per_1m=args.output_price_per_1m,
         )
+    elif args.provider == "openai-compat":
+        base_url = (args.base_url or os.environ.get("OPENAI_COMPAT_BASE_URL", "")).strip()
+        if not base_url or args.model is None or not args.model.strip():
+            print(
+                '{"status":"failed","reason_code":"missing_openai_compat_base_url_or_model"}',
+                file=sys.stderr,
+            )
+            return 1
+        compat_key = os.environ.get("OPENAI_COMPAT_API_KEY", "").strip() or None
+        try:
+            report = run_openai_compat_benchmark(
+                base_url=base_url,
+                model=args.model.strip(),
+                api_key=compat_key,
+                dataset_path=args.dataset,
+                max_cases=args.max_cases,
+                text_only=args.text_only,
+                input_price_per_1m=args.input_price_per_1m,
+                output_price_per_1m=args.output_price_per_1m,
+            )
+        except ValueError as exc:
+            print(f'{{"status":"failed","reason_code":"{exc}"}}', file=sys.stderr)
+            return 1
     else:
         api_key = os.environ.get("GEMINI_API_KEY", "").strip()
         if args.live_gemini or api_key:

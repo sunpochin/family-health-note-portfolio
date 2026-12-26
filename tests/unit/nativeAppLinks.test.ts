@@ -10,6 +10,7 @@ import {
   openNativeAppLink,
   parseNativeAppLink,
   resetNativeAppLinkDispatchForTests,
+  resolveNativeAppLinkHosts,
 } from '../../src/lib/nativeAppLinks'
 import { TOKEN_ENTRY_ROUTE_PATHS } from '../../src/lib/publicRoutes'
 
@@ -54,8 +55,27 @@ function fakeStorage(initial: Record<string, string> = {}, options: { throwOnGet
 
 describe('parseNativeAppLink', () => {
   test('only trusts the production canonical host until per-environment native config exists', () => {
-    // staging host 要等 entitlement／AASA 分環境時一起決定；先列進來會讓同一個 bundle ID 攔到另一個環境的連結。
+    // 預設與 production 建置一律只信正式站 host；即使誤設額外變數也強制忽略。
     expect(NATIVE_APP_LINK_HOSTS).toEqual([HOST])
+    expect(resolveNativeAppLinkHosts({
+      VITE_APP_ENV: 'production',
+      VITE_NATIVE_APP_LINK_EXTRA_HOSTS: 'staging-demo.careapp.local',
+    })).toEqual([HOST])
+    expect(resolveNativeAppLinkHosts({
+      VITE_NATIVE_APP_LINK_EXTRA_HOSTS: 'staging-demo.careapp.local',
+    })).toEqual([HOST])
+  })
+
+  test('allows validated extra hosts only in staging or local builds for physical-device testing', () => {
+    const hosts = resolveNativeAppLinkHosts({
+      VITE_APP_ENV: 'staging',
+      VITE_NATIVE_APP_LINK_EXTRA_HOSTS: ' STAGING-demo.careapp.local , https://bad.example , localhost:5100 , *.vercel.app ',
+    })
+    expect(hosts).toEqual([HOST, 'staging-demo.careapp.local'])
+    expect(parseNativeAppLink(`https://staging-demo.careapp.local/join#token=${TOKEN}`, hosts)).toEqual({
+      path: '/join',
+      hash: `#token=${TOKEN}`,
+    })
   })
 
   test('accepts each token entry route with a well-formed fragment token', () => {

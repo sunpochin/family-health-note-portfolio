@@ -28,7 +28,10 @@ const storage = {
 
 mock.module('../../src/lib/supabase', () => ({ supabase: { storage } }))
 
-const { extractMedicationAppearancePhotoStoragePath, isMedicationAppearancePhotoPath, signMedicationAppearancePhotoPath, uploadMedicationAppearancePhoto } = await import('../../src/lib/medication/medicationAppearancePhotos')
+const { extractMedicationAppearancePhotoStoragePath, isMedicationAppearancePhotoPath, isPatientMedicationAppearancePhotoPath, signMedicationAppearancePhotoPath, uploadMedicationAppearancePhoto } = await import('../../src/lib/medication/medicationAppearancePhotos')
+
+const PATIENT_A = '11111111-aaaa-4111-8111-111111111111'
+const PATIENT_B = '22222222-bbbb-4222-8222-222222222222'
 
 const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
 const previousCreateImageBitmap = Object.getOwnPropertyDescriptor(globalThis, 'createImageBitmap')
@@ -91,29 +94,62 @@ describe('uploadMedicationAppearancePhoto', () => {
     uploadError = new Error('storage rejected')
     await expect(uploadMedicationAppearancePhoto(photoFile())).rejects.toThrow('storage rejected')
   })
+
+  test('uploads patient-scoped override photos under patients/<patient_id>/ and normalizes UUID casing', async () => {
+    const path = await uploadMedicationAppearancePhoto(photoFile(), { patientId: PATIENT_A.toUpperCase() })
+    expect(uploads).toHaveLength(1)
+    expect(uploads[0]?.path).toMatch(new RegExp(`^patients/${PATIENT_A}/[0-9a-f-]+\\.webp$`))
+    expect(path).toBe(uploads[0]?.path)
+  })
+
+  test('fails closed when patientId is empty or not a UUID instead of falling back to shared photos/', async () => {
+    await expect(uploadMedicationAppearancePhoto(photoFile(), { patientId: '' })).rejects.toThrow('invalid_patient_id')
+    await expect(uploadMedicationAppearancePhoto(photoFile(), { patientId: '../other' })).rejects.toThrow('invalid_patient_id')
+    await expect(uploadMedicationAppearancePhoto(photoFile(), { patientId: 'patient-1' })).rejects.toThrow('invalid_patient_id')
+    expect(uploads).toHaveLength(0)
+  })
 })
 
 describe('isMedicationAppearancePhotoPath', () => {
   test('only accepts our own photos/ bucket path shape', () => {
     expect(isMedicationAppearancePhotoPath('photos/abc-123.webp')).toBe(true)
     expect(isMedicationAppearancePhotoPath('photos/abc-123.jpg')).toBe(true)
+    expect(isMedicationAppearancePhotoPath(`patients/${PATIENT_A}/abc-123.webp`)).toBe(false)
+    expect(isMedicationAppearancePhotoPath('photos/nested/abc-123.webp')).toBe(false)
     expect(isMedicationAppearancePhotoPath('https://mcp.fda.gov.tw/shape/a.jpg')).toBe(false)
     expect(isMedicationAppearancePhotoPath('photos/../secrets.webp')).toBe(false)
     expect(isMedicationAppearancePhotoPath('photos/a//b.webp')).toBe(false)
     expect(isMedicationAppearancePhotoPath('photos/a.png')).toBe(false)
+    expect(isMedicationAppearancePhotoPath('photos/bad space.webp')).toBe(false)
+  })
+})
+
+describe('isPatientMedicationAppearancePhotoPath', () => {
+  test('accepts strict 3-segment patient paths and enforces matching patientId when provided', () => {
+    expect(isPatientMedicationAppearancePhotoPath(`patients/${PATIENT_A}/abc-123.webp`)).toBe(true)
+    expect(isPatientMedicationAppearancePhotoPath(`patients/${PATIENT_A}/abc-123.jpg`, PATIENT_A)).toBe(true)
+    expect(isPatientMedicationAppearancePhotoPath(`patients/${PATIENT_A}/abc-123.webp`, PATIENT_B)).toBe(false)
+    expect(isPatientMedicationAppearancePhotoPath(`patients/${PATIENT_A}/nested/abc-123.webp`, PATIENT_A)).toBe(false)
+    expect(isPatientMedicationAppearancePhotoPath(`patients/${PATIENT_A.toUpperCase()}/abc-123.webp`, PATIENT_A)).toBe(false)
+    expect(isPatientMedicationAppearancePhotoPath('photos/abc-123.webp', PATIENT_A)).toBe(false)
+    expect(isPatientMedicationAppearancePhotoPath(`patients/${PATIENT_A}/abc-123.png`, PATIENT_A)).toBe(false)
   })
 })
 
 describe('extractMedicationAppearancePhotoStoragePath', () => {
   test('passes a bare path through unchanged', () => {
     expect(extractMedicationAppearancePhotoStoragePath('photos/abc-123.webp')).toBe('photos/abc-123.webp')
+    expect(extractMedicationAppearancePhotoStoragePath(`patients/${PATIENT_A}/abc-123.webp`)).toBe(`patients/${PATIENT_A}/abc-123.webp`)
   })
 
   test('recovers the path from a legacy public URL left by a stale client during rollout', () => {
     expect(extractMedicationAppearancePhotoStoragePath('https://your-project.supabase.co/storage/v1/object/public/medication-appearance-photos/photos/abc-123.webp')).toBe('photos/abc-123.webp')
   })
 
-  test('rejects unrelated external URLs and traversal attempts', () => {
+  test('rejects legacy public URLs pointing at patient-scoped paths, nested paths, external URLs, and traversal attempts', () => {
+    expect(extractMedicationAppearancePhotoStoragePath(`https://your-project.supabase.co/storage/v1/object/public/medication-appearance-photos/patients/${PATIENT_A}/abc-123.webp`)).toBeNull()
+    expect(extractMedicationAppearancePhotoStoragePath('photos/nested/abc-123.webp')).toBeNull()
+    expect(extractMedicationAppearancePhotoStoragePath(`patients/${PATIENT_A}/nested/abc-123.webp`)).toBeNull()
     expect(extractMedicationAppearancePhotoStoragePath('https://example.com/medicine.jpg')).toBeNull()
     expect(extractMedicationAppearancePhotoStoragePath('https://x.supabase.co/storage/v1/object/public/medication-appearance-photos/photos/../secrets.webp')).toBeNull()
   })
@@ -127,6 +163,7 @@ describe('signMedicationAppearancePhotoPath', () => {
   test('signs a safe path and returns the signed URL', async () => {
     const url = await signMedicationAppearancePhotoPath('photos/abc-123.webp')
     expect(url).toBe('https://storage.test/signed/photos/abc-123.webp?ttl=3600')
+    expect(await signMedicationAppearancePhotoPath(`patients/${PATIENT_A}/override-1.webp`)).toBe(`https://storage.test/signed/patients/${PATIENT_A}/override-1.webp?ttl=3600`)
   })
 
   test('signs a legacy public URL written by a stale client during the rollout window', async () => {

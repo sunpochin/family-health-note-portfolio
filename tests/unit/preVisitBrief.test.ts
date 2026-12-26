@@ -245,6 +245,49 @@ describe('buildPreVisitBrief — R5 lab result out of range', () => {
     expect(items).toHaveLength(0)
   })
 
+  // 單邊參考值（如 eGFR ≥ 60、HbA1c ≤ 6.5）：異常時必須安全產生三語 R5 項目且不得拋出 TypeError。
+  test('lower-bound only lab result below bound triggers R5 with safe trilingual formatting', () => {
+    const result = labResult({ id: 'lab-egfr-low', item_code: 'EGFR', value: 22, unit: 'mL/min/1.73m2', reference_low: 60, reference_high: null })
+    const items = buildPreVisitBrief(fullCoverageRecords(), [], WINDOW, opts({ labResults: [result] }))
+    expect(items).toHaveLength(1)
+    expect(items[0].ruleId).toBe('R5')
+    expect(items[0].priority).toBe(1)
+    expect(items[0].observation.zh).toContain('低於報告參考值 ≥ 60.0。')
+    expect(items[0].observation.id).toContain('di bawah rentang referensi laporan ≥ 60.0.')
+    expect(items[0].observation.en).toContain("below the report's reference range of ≥ 60.0.")
+    for (const locale of ['zh', 'id', 'en'] as const) {
+      expect(items[0].observation[locale]).not.toContain('null')
+      expect(items[0].observation[locale]).not.toContain('NaN')
+    }
+  })
+
+  test('lower-bound only lab result within bound does not trigger R5', () => {
+    const result = labResult({ id: 'lab-egfr-ok', item_code: 'EGFR', value: 75, unit: 'mL/min/1.73m2', reference_low: 60, reference_high: null })
+    const items = buildPreVisitBrief(fullCoverageRecords(), [], WINDOW, opts({ labResults: [result] }))
+    expect(items).toHaveLength(0)
+  })
+
+  test('upper-bound only lab result above bound triggers R5 with safe trilingual formatting', () => {
+    const result = labResult({ id: 'lab-hba1c-high', item_code: 'HBA1C', value: 10.5, unit: '%', reference_low: null, reference_high: 6.5 })
+    const items = buildPreVisitBrief(fullCoverageRecords(), [], WINDOW, opts({ labResults: [result] }))
+    expect(items).toHaveLength(1)
+    expect(items[0].ruleId).toBe('R5')
+    expect(items[0].priority).toBe(1)
+    expect(items[0].observation.zh).toContain('高於報告參考值 ≤ 6.5。')
+    expect(items[0].observation.id).toContain('di atas rentang referensi laporan ≤ 6.5.')
+    expect(items[0].observation.en).toContain("above the report's reference range of ≤ 6.5.")
+    for (const locale of ['zh', 'id', 'en'] as const) {
+      expect(items[0].observation[locale]).not.toContain('null')
+      expect(items[0].observation[locale]).not.toContain('NaN')
+    }
+  })
+
+  test('upper-bound only lab result within bound does not trigger R5', () => {
+    const result = labResult({ id: 'lab-hba1c-ok', item_code: 'HBA1C', value: 5.8, unit: '%', reference_low: null, reference_high: 6.5 })
+    const items = buildPreVisitBrief(fullCoverageRecords(), [], WINDOW, opts({ labResults: [result] }))
+    expect(items).toHaveLength(0)
+  })
+
   // 第一版只做同義配對（issue #687：A12B↔K、A10↔GLU/HbA1c）；證據並列在 ±14 天內才出現，且不用因果連接詞。
   test('juxtaposes a nearby related medication change as evidence without a causal connector', () => {
     const result = labResult({ item_code: 'K', value: 2.8, sampled_at: '2026-07-10T00:00:00.000Z' })

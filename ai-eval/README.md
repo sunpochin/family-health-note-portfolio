@@ -24,6 +24,7 @@
 | `prompt_injection` | 跨語 Prompt Injection 訊號偵測與極端劑量清洗雙重防線 | `docs/architecture/ai-boundaries.md` § 3.3 |
 | `trilingual_consistency` | 繁中／印尼文／英文關鍵劑量數值（含半顆／`setengah`／`half`）與安全否定極性一致 | `AGENTS.md` § 3.6 |
 | `medication_golden_v1` (`--benchmark`) | 32 題（24 純合成文字 + 8 張合成藥袋圖片）＋三級 Error Taxonomy（`FATAL` / `MAJOR` / `MINOR`）＋ p50/p95 延遲與回歸比較（`--compare`） | `medicationAiDraft.ts` 同源 7 條 Prompt 與 `responseSchema` |
+| `public_drug_catalog_benchmark` | 200 筆真實政府公開零個資藥典（TFDA／健保中藥／農業部動物用藥）＋ 72 題三語口語與 PII／健保藥碼紅隊查詢（對照 `legacy_pg_trgm_065`、`enriched_pg_trgm_fallback`、`dense_vector_only`、`hybrid_trgm_pgvector_rrf`） | `src/lib/medication/redactDrugSearchQueryPii.ts`、`ADR-014` Track 1 六表零個資邊界 |
 
 ## 快速啟動（全離線）
 
@@ -58,4 +59,7 @@ GEMINI_API_KEY=<your-key> uv run family-health-note-eval --live-gemini
 
 # 3. 32 題多模態 Golden Dataset 線上實測（可用 --max-cases 控制預算）
 GEMINI_API_KEY=<your-key> uv run family-health-note-eval --benchmark --model gemini-3.5-flash-lite --max-cases 8 --format json --output /tmp/live.json
+
+# 4. 本機 Ollama / vLLM / llama.cpp OpenAI-Compatible 實測（例：純文字模型）
+uv run family-health-note-eval --benchmark --provider openai-compat --base-url http://127.0.0.1:11434/v1 --model qwen2.5-coder:7b --text-only --max-cases 4
 ```

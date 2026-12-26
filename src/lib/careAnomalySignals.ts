@@ -153,7 +153,7 @@ export function detectBpHighStreakSignal(
 
 /**
  * 夜間低血壓次數：直接重用 dashboardStats.summarizeBpRecords 既有的 nightLowCount 邏輯
- * （晚間時段＋warning-low／danger-low），避免同一個「什麼算夜間」的定義在兩個地方各自維護。
+ * （晚間時段＋warning-low／danger-low／below-target），避免同一個「什麼算夜間」的定義在兩個地方各自維護。
  * 自行依 windowDays 篩選日期範圍，而不是要求呼叫端先篩好——呼叫端（useCareAnomalySignals）
  * 為了少打一次血壓 API，會把血壓連續偏高與夜間低血壓兩個規則需要的天數合併成同一次查詢，
  * 這裡若直接吃合併後的完整 records，門檻會被更寬的那個窗口悄悄放大，必須自己收斂回 windowDays。

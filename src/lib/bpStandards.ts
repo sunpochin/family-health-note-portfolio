@@ -174,7 +174,7 @@ export interface SetBpStandardInput {
   /** 只有 templateKey === 'custom' 時需要。 */
   bounds?: BpCustomBounds
   prescribedNote?: string | null
-  /** 預設從「現在」起生效；換標準不改寫歷史判讀。 */
+  /** 未指定時省略 p_effective_from，由資料庫於鎖定病人列後採伺服器時間（避免裝置時鐘偏差）。僅排程未來生效時傳入。 */
   effectiveFrom?: Date
 }
 
@@ -197,16 +197,29 @@ export async function setBpStandard(patientId: string, input: SetBpStandardInput
     throw new Error(`bounds are only accepted for the custom standard, not ${input.templateKey}`)
   }
   const bounds = input.bounds ?? null
-  const { error } = await supabase.rpc('set_patient_bp_standard', {
+  const payload: {
+    p_patient_id: string
+    p_template_key: BpStandardKey
+    p_effective_from?: string
+    p_custom_systolic_min: number | null
+    p_custom_systolic_max: number | null
+    p_custom_diastolic_min: number | null
+    p_custom_diastolic_max: number | null
+    p_prescribed_note: string | null
+  } = {
     p_patient_id: patientId,
     p_template_key: input.templateKey,
-    p_effective_from: (input.effectiveFrom ?? new Date()).toISOString(),
     p_custom_systolic_min: bounds?.systolicMin ?? null,
     p_custom_systolic_max: bounds?.systolicMax ?? null,
     p_custom_diastolic_min: bounds?.diastolicMin ?? null,
     p_custom_diastolic_max: bounds?.diastolicMax ?? null,
     p_prescribed_note: input.prescribedNote ?? null,
-  })
+  }
+  // 立即生效時刻意不傳 p_effective_from：若帶裝置本地 new Date()，時鐘慢於伺服器時會被當成回溯或序位反轉而失敗。
+  if (input.effectiveFrom !== undefined) {
+    payload.p_effective_from = input.effectiveFrom.toISOString()
+  }
+  const { error } = await supabase.rpc('set_patient_bp_standard', payload)
   if (error) throw error
 }
 

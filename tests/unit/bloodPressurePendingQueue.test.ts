@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import {
   enqueuePendingBloodPressureRecord,
+  flushAllPendingBloodPressureRecords,
   flushPendingBloodPressureRecords,
   pendingBloodPressureRecordToView,
   readPendingBloodPressureRecords,
@@ -21,6 +22,8 @@ function installStorage() {
   storageReadFails = false
   storageWriteFails = false
   ;(globalThis as typeof globalThis & { localStorage: Storage }).localStorage = {
+    get length() { return values.size },
+    key: index => [...values.keys()][index] ?? null,
     getItem: key => {
       if (storageReadFails) throw new Error('storage read blocked')
       return values.get(key) ?? null
@@ -149,5 +152,41 @@ describe('blood pressure pending queue', () => {
     expect(result.blocked).toBe(true)
     expect(result.synced.map(record => record.id)).toEqual(['record-2'])
     expect(result.remaining.map(record => record.id)).toEqual(['record-1'])
+  })
+
+  test('stops flush and flushAll immediately when shouldContinue returns false', async () => {
+    enqueuePendingBloodPressureRecord(pendingRecord({ id: 'record-1', patient_id: 'patient-a' }))
+    enqueuePendingBloodPressureRecord(pendingRecord({ id: 'record-2', patient_id: 'patient-a', queued_at: '2026-08-22T03:02:00.000Z' }))
+    enqueuePendingBloodPressureRecord(pendingRecord({ id: 'record-3', patient_id: 'patient-b', queued_at: '2026-08-22T03:03:00.000Z' }))
+
+    let allowContinue = true
+    const savedSingle: string[] = []
+    const singleResult = await flushPendingBloodPressureRecords({
+      patientId: 'patient-a',
+      recordedBy: 'care@example.com',
+      shouldContinue: () => allowContinue,
+      save: async record => {
+        savedSingle.push(record.id)
+        allowContinue = false
+      },
+    })
+    expect(savedSingle).toEqual(['record-1'])
+    expect(singleResult.synced.map(record => record.id)).toEqual(['record-1'])
+    expect(singleResult.remaining.map(record => record.id)).toEqual(['record-2'])
+
+    allowContinue = true
+    const savedAll: string[] = []
+    const allResult = await flushAllPendingBloodPressureRecords({
+      recordedBy: 'care@example.com',
+      firstPatientId: 'patient-a',
+      shouldContinue: () => allowContinue,
+      save: async record => {
+        savedAll.push(record.id)
+        allowContinue = false
+      },
+    })
+    expect(savedAll).toEqual(['record-2'])
+    expect(allResult.synced.map(record => record.id)).toEqual(['record-2'])
+    expect(allResult.remaining.map(record => record.id)).toEqual(['record-3'])
   })
 })

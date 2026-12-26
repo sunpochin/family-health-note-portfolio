@@ -13,7 +13,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useI18n, type LocalizedText } from '../../lib/i18n'
 import { useSaveStatus } from '../../hooks/useSaveStatus'
-import { describeSaveError } from '../../lib/dataErrors'
+import { describeSaveError, readErrorFields } from '../../lib/dataErrors'
 import {
   currentInterval,
   scheduledIntervals,
@@ -83,6 +83,31 @@ const BOUNDS_ERROR: LocalizedText = {
   id: `Target harus bilangan bulat, minimum < maksimum, sistolik ${CUSTOM_ALLOWED_BOUNDS.systolicMin}–${CUSTOM_ALLOWED_BOUNDS.systolicMax}, diastolik ${CUSTOM_ALLOWED_BOUNDS.diastolicMin}–${CUSTOM_ALLOWED_BOUNDS.diastolicMax}.`,
   zh: `目標必須是整數、下限小於上限，收縮壓 ${CUSTOM_ALLOWED_BOUNDS.systolicMin}–${CUSTOM_ALLOWED_BOUNDS.systolicMax}、舒張壓 ${CUSTOM_ALLOWED_BOUNDS.diastolicMin}–${CUSTOM_ALLOWED_BOUNDS.diastolicMax}。`,
   en: `Targets must be whole numbers with minimum < maximum, systolic ${CUSTOM_ALLOWED_BOUNDS.systolicMin}–${CUSTOM_ALLOWED_BOUNDS.systolicMax} and diastolic ${CUSTOM_ALLOWED_BOUNDS.diastolicMin}–${CUSTOM_ALLOWED_BOUNDS.diastolicMax}.`,
+}
+
+// 資料庫針對非權限失敗回傳專屬 SQLSTATE，這裡轉為三語明確提示，避免照護者誤以為是登入過期而反覆重登。
+const ARCHIVED_PATIENT_ERROR: LocalizedText = {
+  id: 'Orang yang dirawat ini sudah diarsipkan atau tidak ditemukan, sehingga standar tekanan darah tidak dapat diubah.',
+  zh: '此照護對象已封存或不存在，無法變更血壓判讀標準。',
+  en: 'This care recipient is archived or could not be found, so the blood pressure standard cannot be changed.',
+}
+const INVALID_EFFECTIVE_TIME_ERROR: LocalizedText = {
+  id: 'Waktu mulai berlaku tidak boleh lebih awal dari waktu server atau menimpa standar yang sudah berlaku. Gunakan simpan langsung atau periksa kembali waktunya.',
+  zh: '生效時間不可早於伺服器時間或覆蓋已生效的標準，請改用立即生效或重新確認時間。',
+  en: 'The effective time cannot be earlier than the server time or replace an already-active standard. Save immediately or check the time.',
+}
+const INTERVAL_CONFLICT_ERROR: LocalizedText = {
+  id: 'Rentang waktu standar tekanan darah bertabrakan. Muat ulang halaman lalu coba lagi.',
+  zh: '血壓判讀標準的生效區間發生衝突，請重新整理後再試一次。',
+  en: 'The blood pressure standard time ranges conflict. Refresh the page and try again.',
+}
+
+export function describeBpStandardSaveError(error: unknown): LocalizedText {
+  const { code } = readErrorFields(error)
+  if (code === '55000') return ARCHIVED_PATIENT_ERROR
+  if (code === '22023') return INVALID_EFFECTIVE_TIME_ERROR
+  if (code === '23P01') return INTERVAL_CONFLICT_ERROR
+  return describeSaveError(error)
 }
 
 function describeInterval(interval: BpStandardInterval): LocalizedText {
@@ -163,7 +188,7 @@ export function BpStandardSettingsPanel({ patientId, isDemoMode, canManageMedica
       save.succeed(text({ id: 'Standar disimpan.', zh: '標準已儲存。', en: 'Standard saved.' }))
     } catch (error) {
       console.error('[bp standard save error]', error)
-      save.fail(text(describeSaveError(error)))
+      save.fail(text(describeBpStandardSaveError(error)))
     }
   }
 

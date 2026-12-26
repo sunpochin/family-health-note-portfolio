@@ -33,7 +33,7 @@ mock.module('../../src/lib/bpStandards', () => ({
 }))
 
 const { makeBpEvaluator, BpStandardContext } = await import('../../src/features/vitals/hooks/useBpEvaluator')
-const { BpStandardSettingsPanel } = await import('../../src/components/settings/BpStandardSettings')
+const { BpStandardSettingsPanel, describeBpStandardSaveError } = await import('../../src/components/settings/BpStandardSettings')
 
 const CUSTOM_INTERVAL = {
   id: 'i-custom',
@@ -112,8 +112,30 @@ describe('BpStandardSettingsPanel 的跨病人隔離', () => {
 
     expect(savedCalls).toHaveLength(1)
     expect(savedCalls[0].patientId).toBe('patient-blank')
+    // 立即生效不得傳本地 effectiveFrom，交由資料庫取鎖後採伺服器時間（P1-4）。
+    expect((savedCalls[0].input as Record<string, unknown>).effectiveFrom).toBeUndefined()
     // 這一條就是「只更新自己那張表」與「換掉全 app 的判讀」的差別。
     expect(reloaded).toBe(1)
     view.unmount()
+  })
+
+  test('P1-4：非權限 SQLSTATE（55000／22023／23P01）顯示專屬三語訊息，不誤導成重新登入', () => {
+    const permission = describeBpStandardSaveError({ code: '42501', message: 'denied' })
+    const archived = describeBpStandardSaveError({ code: '55000', message: 'archived' })
+    const invalidTime = describeBpStandardSaveError({ code: '22023', message: 'past' })
+    const conflict = describeBpStandardSaveError({ code: '23P01', message: 'overlap' })
+
+    expect(archived.zh).not.toBe(permission.zh)
+    expect(invalidTime.zh).not.toBe(permission.zh)
+    expect(conflict.zh).not.toBe(permission.zh)
+
+    for (const msg of [permission, archived, invalidTime, conflict]) {
+      for (const locale of ['zh', 'id', 'en'] as const) {
+        expect(msg[locale].trim().length).toBeGreaterThan(0)
+        expect(msg[locale]).not.toContain('[EN:')
+      }
+      expect(/[一-鿿]/.test(msg.en)).toBe(false)
+      expect(/[一-鿿]/.test(msg.id)).toBe(false)
+    }
   })
 })

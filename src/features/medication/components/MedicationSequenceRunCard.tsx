@@ -10,14 +10,15 @@ import { CARE_DAY_TIMEZONE } from '../../../lib/careDay'
 import { formatDoseAmountLocalized, formatMedicationLabel } from '../../../lib/medication/medications'
 import { prnEventLocalDateTime } from '../../../lib/medication/prnMedication'
 import { formatSequenceCountdown, sequenceCountdown, type SequenceRun } from '../../../lib/medication/medicationSequence'
-import { cancelMedicationSequence, recordMedicationSequenceStep } from '../../../lib/medication/medicationSequenceStore'
+import { cancelMedicationSequence, isMedicationHoldConfirmationRequired, recordMedicationSequenceStep } from '../../../lib/medication/medicationSequenceStore'
+import type { PendingSequenceUse } from '../../../lib/medication/medicationSequencePending'
 
-export function MedicationSequenceRunCard({ run, now, canRecord, userEmail, onChanged }: { run: SequenceRun; now: number; canRecord: boolean; userEmail: string; onChanged: () => void }) {
+export function MedicationSequenceRunCard({ run, now, canRecord, userEmail, holdItem, onChanged }: { run: SequenceRun; now: number; canRecord: boolean; userEmail: string; holdItem?: PendingSequenceUse; onChanged: () => void }) {
   const { text, locale } = useI18n()
   const [form, setForm] = useState<{ step: number; requestId: string; time: string; reason: string; backfill: boolean } | null>(null)
   const attempt = useRef<{ id: string; actual: string; reason: string } | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(false)
+  const [errorKind, setErrorKind] = useState<'none' | 'generic' | 'hold_required'>('none')
   const [cancel, setCancel] = useState(false)
   const [cancelReason, setCancelReason] = useState('')
   const [otherDeviceRecorded, setOtherDeviceRecorded] = useState(false)
@@ -28,13 +29,14 @@ export function MedicationSequenceRunCard({ run, now, canRecord, userEmail, onCh
   const open = (backfill: boolean) => {
     attempt.current = null
     setForm({ step: run.uses.length, requestId: crypto.randomUUID(), time: prnEventLocalDateTime(dayjs(Number.isFinite(now) ? now : Date.now())), reason: '', backfill })
-    setError(false)
+    setErrorKind('none')
   }
   const needsReason = !!current?.as_needed || !!form?.backfill
   return <article className="space-y-3 rounded-2xl border border-slate-300 bg-white p-4" aria-label={run.title}>
     <h3 className="text-lg font-bold">{run.title}</h3>
     {otherDeviceRecorded && <p role="alert" className="font-bold text-amber-900">{text({ zh: '此步驟已由其他裝置先記錄，保留原時間。請核對是否有重複使用，勿再次給藥。', id: 'Langkah ini sudah dicatat perangkat lain; waktu aslinya dipertahankan. Periksa kemungkinan pemakaian ganda, jangan berikan obat lagi.', en: 'Another device recorded this step first; its original time is preserved. Check for possible duplicate use and do not administer again.' })}</p>}
     {run.pending && <p role="status" className="rounded-xl border border-dashed border-amber-600 p-3 font-bold text-amber-900">{text({ zh: '實際使用已存在此裝置，等待同步。其他裝置尚未確認，背景提醒尚未排定；請勿重複給藥。', id: 'Pemakaian tersimpan di perangkat ini, menunggu sinkronisasi. Perangkat lain belum terkonfirmasi dan pengingat latar belum dijadwalkan. Jangan berikan obat lagi.', en: 'Actual use is saved on this device, awaiting sync. Other devices have not confirmed it and background reminders are not scheduled. Do not administer again.' })}</p>}
+    {run.holdConfirmationRequired && <p role="alert" className="rounded-xl border border-amber-600 bg-amber-50 p-3 font-bold text-amber-950">{text({ zh: '此步驟的藥品目前有啟用中的血壓當日暫停條件（或當日暫停紀錄），無法直接從流程卡寫入。請先到下方該藥品的服藥卡片確認血壓並記錄服用（或補記已實際使用）；確認後流程會更新，並請於「本機使用紀錄核對」確認是否為同一次使用，請勿重複給藥。', id: 'Obat pada langkah ini memiliki syarat penundaan tekanan darah aktif (atau catatan penundaan hari ini) dan tidak dapat dicatat langsung dari kartu urutan. Konfirmasikan tekanan darah lalu catat pemakaian pada kartu obat di bawah (atau catat pemakaian sebenarnya); urutan akan diperbarui, lalu pastikan di pemeriksaan catatan lokal bahwa itu pemakaian yang sama. Jangan berikan obat lagi.', en: 'The medication in this step has an active blood pressure hold condition (or an active hold record) and cannot be logged directly from the sequence card. Confirm blood pressure and record intake (or backfill actual use) on the medication card below; the sequence will then update and you will confirm in local record review that it is the same use. Do not administer again.' })}</p>}
     <ol className="space-y-3">
       {run.steps.map((step, i) => <li key={`${step.plan_id}:${i}`} className="border-l-4 border-slate-200 pl-3">
         <p className="font-bold">{i + 1}. {formatMedicationLabel(step.medication_name, step.strength_mg ?? null, step.strength_label)}</p>
@@ -67,26 +69,29 @@ export function MedicationSequenceRunCard({ run, now, canRecord, userEmail, onCh
     {showForm && form && current && <form className="space-y-3 rounded-xl border-2 border-brand-700 p-3" onSubmit={async event => {
       event.preventDefault()
       if (busy) return
-      setBusy(true); setError(false)
+      setBusy(true); setErrorKind('none')
       // 重試保留同一請求及實際時間，避免回應遺失時再給一次 PRN。
       try {
         if (!attempt.current) attempt.current = { id: form.requestId, actual: form.backfill ? dayjs.tz(form.time, CARE_DAY_TIMEZONE).toISOString() : new Date(now).toISOString(), reason: form.reason }
         const savedId = await recordMedicationSequenceStep(run.patient_id, run.id, form.step, attempt.current.id, attempt.current.actual, attempt.current.reason, userEmail, { medication_name: formatMedicationLabel(current.medication_name, current.strength_mg ?? null, current.strength_label), site: current.site })
-        setOtherDeviceRecorded(savedId !== attempt.current.id)
+        // 停用暫停規則後於卡片重試會沿用先前已存的 holdItem.request_id，不能誤報成其他裝置先記錄。
+        const expectedRequestId = holdItem?.request_id ?? attempt.current.id
+        setOtherDeviceRecorded(savedId !== expectedRequestId)
         setForm(null); attempt.current = null; onChanged()
-      } catch { setError(true); onChanged() } finally { setBusy(false) }
+      } catch (err) { setErrorKind(isMedicationHoldConfirmationRequired(err) ? 'hold_required' : 'generic'); onChanged() } finally { setBusy(false) }
     }}>
       <p className="font-bold">{current.medication_name} · {current.site}</p>
       <p>{text({ zh: '確認上述部位均已完成使用。', id: 'Pastikan pemakaian pada semua bagian di atas sudah selesai.', en: 'Confirm use has finished at every site listed above.' })}</p>
       {form.backfill && <label className="block">{text({ zh: '實際使用時間（台北時間）', id: 'Waktu pemakaian sebenarnya (Taipei)', en: 'Actual time used (Taipei time)' })}<input className="mt-1 min-h-12 w-full rounded-xl border-2 border-control-border p-2" type="datetime-local" required value={form.time} disabled={busy || !!attempt.current} onChange={e => setForm({ ...form, time: e.target.value })} /></label>}
       {(needsReason || form.backfill) && <label className="block">{text({ zh: '使用原因／補記說明（若提前使用請說明）', id: 'Alasan pemakaian/catatan (jelaskan jika digunakan lebih awal)', en: 'Reason for use / recording note (explain early use)' })}<textarea required maxLength={2000} className="mt-1 min-h-20 w-full rounded-xl border-2 border-control-border p-2" value={form.reason} disabled={busy || !!attempt.current} onChange={e => setForm({ ...form, reason: e.target.value })} /></label>}
-      {error && <p role="alert" className="font-bold text-red-700">{text({ zh: '尚未確認儲存結果。請勿再次給藥；先刷新進度，再以相同內容重試。', id: 'Hasil penyimpanan belum terkonfirmasi. Jangan berikan obat lagi; muat ulang kemajuan lalu coba kembali dengan data yang sama.', en: 'The save result is not confirmed. Do not administer again; refresh progress, then retry the same record.' })}</p>}
+      {errorKind === 'hold_required' && <p role="alert" className="font-bold text-amber-900">{text({ zh: '此藥品需要血壓暫停確認，尚未寫入伺服器。請先到下方該藥品的服藥卡片完成確認或補記實際使用，勿重複給藥。', id: 'Obat ini memerlukan konfirmasi penundaan tekanan darah dan belum tersimpan di server. Konfirmasikan atau catat pemakaian sebenarnya pada kartu obat di bawah; jangan berikan obat lagi.', en: 'This medication requires blood pressure hold confirmation and was not saved to the server. Confirm or backfill actual use on the medication card below; do not administer again.' })}</p>}
+      {errorKind === 'generic' && <p role="alert" className="font-bold text-red-700">{text({ zh: '尚未確認儲存結果。請勿再次給藥；先刷新進度，再以相同內容重試。', id: 'Hasil penyimpanan belum terkonfirmasi. Jangan berikan obat lagi; muat ulang kemajuan lalu coba kembali dengan data yang sama.', en: 'The save result is not confirmed. Do not administer again; refresh progress, then retry the same record.' })}</p>}
       <div className="flex gap-3"><button disabled={busy || !Number.isFinite(now)} className="min-h-12 rounded-xl bg-brand-700 px-4 font-bold text-white disabled:opacity-40">{text({ zh: '儲存使用紀錄', id: 'Simpan catatan pemakaian', en: 'Save actual-use record' })}</button><button type="button" disabled={busy} className="min-h-12 px-3" onClick={() => setForm(null)}>{text({ zh: '關閉', id: 'Tutup', en: 'Close' })}</button></div>
     </form>}
     {canRecord && ['active', 'review'].includes(run.status) && <button type="button" className="min-h-12 px-2 text-sm underline" onClick={() => setCancel(!cancel)}>{text({ zh: '停止本次流程', id: 'Hentikan urutan ini', en: 'Stop this sequence' })}</button>}
     {cancel && <form className="space-y-2" onSubmit={async e => {
       e.preventDefault(); if (busy) return; setBusy(true)
-      try { await cancelMedicationSequence(run.patient_id, run.id, null, cancelReason); setCancel(false); onChanged() } catch { setError(true) } finally { setBusy(false) }
+      try { await cancelMedicationSequence(run.patient_id, run.id, null, cancelReason); setCancel(false); onChanged() } catch { setErrorKind('generic') } finally { setBusy(false) }
     }}><label className="block">{text({ zh: '停止原因（保留已使用紀錄）', id: 'Alasan berhenti (catatan tetap disimpan)', en: 'Reason for stopping (records are preserved)' })}<input required maxLength={2000} className="mt-1 min-h-12 w-full rounded-xl border-2 border-control-border p-2" value={cancelReason} onChange={e => setCancelReason(e.target.value)} /></label><button disabled={busy} className="min-h-12 rounded-xl border-2 border-control-border px-4">{text({ zh: '確認停止', id: 'Konfirmasi berhenti', en: 'Confirm stop' })}</button></form>}
   </article>
 }

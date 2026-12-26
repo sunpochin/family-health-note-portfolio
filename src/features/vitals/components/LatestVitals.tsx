@@ -133,7 +133,7 @@ export function LatestVitals({
       )}
     </>
   } else {
-    content = <span className="font-semibold text-slate-600">{text({ id: 'Belum ada', zh: '尚無資料', en: 'No User Memberships found' })}</span>
+    content = <span className="font-semibold text-slate-600">{text({ id: 'Belum ada', zh: '尚無資料', en: 'No data yet' })}</span>
   }
 
   return (

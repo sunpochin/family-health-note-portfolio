@@ -10,7 +10,7 @@ import { doseAmountFieldLabel, formatMedicationLabel } from '../../../lib/medica
 import { MEDICATION_SLOTS, medicationSlotText } from '../../../lib/medication/medicationSchedule'
 import { TAIWAN_MEDICATION_FREQUENCY_PRESETS, findMatchingPresetBySlots } from '../../../lib/medication/medicationFrequencyPresets'
 import { type LocalizedText, useI18n } from '../../../lib/i18n'
-import { signMedicationAppearancePhotoPath, uploadMedicationAppearancePhoto } from '../../../lib/medication/medicationAppearancePhotos'
+import { isMedicationAppearancePhotoPath, signMedicationAppearancePhotoPath, uploadMedicationAppearancePhoto } from '../../../lib/medication/medicationAppearancePhotos'
 import { MedicationAppearance } from './MedicationAppearance'
 import { MedicationHoldEditor } from './MedicationHoldEditor'
 import { MedicationInstructionEditor } from './MedicationInstructionEditor'
@@ -25,7 +25,7 @@ export function doseOptionLabel(amount: number) {
   return fraction ? `${whole || ''}${fraction}` : String(amount)
 }
 
-export function AppearancePhotoField({ value, onChange, disabled }: { value: string; onChange: (url: string) => void; disabled: boolean }) {
+export function AppearancePhotoField({ value, onChange, disabled, patientId }: { value: string; onChange: (url: string) => void; disabled: boolean; patientId?: string }) {
   const { text } = useI18n()
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<LocalizedText | null>(null)
@@ -33,13 +33,26 @@ export function AppearancePhotoField({ value, onChange, disabled }: { value: str
   const cameraInputRef = useRef<HTMLInputElement>(null)
   const libraryInputRef = useRef<HTMLInputElement>(null)
   const objectUrlRef = useRef<string | null>(null)
+  // 每次切換 patientId 或卸載就遞增世代號，避免前一位病人的上傳回呼在切人後回寫新對象的狀態。
+  const uploadGenerationRef = useRef(0)
+  const isPatientScoped = patientId !== undefined
+  const isLegacySharedPath = isPatientScoped && Boolean(value) && isMedicationAppearancePhotoPath(value)
 
   const clearLocalPreview = () => {
     if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
     objectUrlRef.current = null
   }
 
-  useEffect(() => () => clearLocalPreview(), [])
+  useEffect(() => {
+    uploadGenerationRef.current += 1
+    clearLocalPreview()
+    setUploading(false)
+    setError(null)
+    return () => {
+      uploadGenerationRef.current += 1
+      clearLocalPreview()
+    }
+  }, [patientId])
 
   // bucket 是 private，value 存的是 bare path 而不是能直接當 <img src> 的網址；剛上傳完那一刻用本機
   // object URL 立即預覽，換藥或重新載入既有值時才向 Storage 換簽名網址（見 medicationAppearancePhotos.ts）。
@@ -58,6 +71,7 @@ export function AppearancePhotoField({ value, onChange, disabled }: { value: str
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
+    const generation = uploadGenerationRef.current
     setUploading(true)
     setError(null)
     clearLocalPreview()
@@ -65,14 +79,17 @@ export function AppearancePhotoField({ value, onChange, disabled }: { value: str
     objectUrlRef.current = objectUrl
     setPreviewUrl(objectUrl)
     try {
-      onChange(await uploadMedicationAppearancePhoto(file))
+      const uploadedPath = await uploadMedicationAppearancePhoto(file, isPatientScoped ? { patientId } : undefined)
+      if (generation !== uploadGenerationRef.current) return
+      onChange(uploadedPath)
     } catch (uploadError) {
+      if (generation !== uploadGenerationRef.current) return
       console.error('[medication appearance photo upload error]', uploadError)
       setError({ id: 'Foto gagal diunggah. Periksa internet lalu coba lagi.', zh: '照片上傳失敗，請確認網路後再試。' ,en: "Failed to upload photo. Please check your internet connection and try again." })
       clearLocalPreview()
       setPreviewUrl(null)
     } finally {
-      setUploading(false)
+      if (generation === uploadGenerationRef.current) setUploading(false)
     }
   }
 
@@ -85,10 +102,12 @@ export function AppearancePhotoField({ value, onChange, disabled }: { value: str
   return (
     <div className="col-span-2">
       <p className="block text-xs font-bold text-emerald-900">{text({ id: 'Foto asli obat ini (opsional)', zh: '實拍照片（可不填）' ,en: "Actual medication photo (optional)" })}</p>
-      {/* 為什麼要提醒：medication-appearance-photos 是全體照護者共用的目錄照片（見該 migration 的 why-comment），
-          這張照片不是私人病歷；拍藥袋時容易連藥局標籤一起入鏡，那上面通常有姓名、就診日期等個資，
-          所以要在拍照前先讓使用者知道這張照片會共用，而不是事後才發現。 */}
-      <p className="mt-1 text-[11px] leading-4 text-emerald-700">{text({ id: 'Foto ini akan menjadi gambar bersama untuk semua pengguna, jangan sertakan nama atau info rekam medis (mis. label apotek).', zh: '這張照片會成為所有使用者共用的藥品目錄圖，請避免拍到姓名或病歷資訊（例如藥局標籤）。' ,en: 'This photo becomes a shared image for all users; avoid capturing names or medical record info (e.g. pharmacy labels).' })}</p>
+      {/* 共用目錄照片與病人專屬覆蓋照片的存取邊界不同（P0-6），拍照前提示必須如實反映上傳目的地：
+          共用目錄會讓所有使用者看見（務必避開藥局標籤等個資）；病人專屬路徑則僅限此病人照護者可見。 */}
+      <p className="mt-1 text-[11px] leading-4 text-emerald-700">{isPatientScoped
+        ? text({ id: 'Foto yang baru diunggah hanya terlihat oleh perawat pasien ini dan tidak mengubah gambar katalog bersama; tetap hindari memotret informasi pribadi yang tidak perlu.', zh: '新上傳的照片僅限此病人的照護者可見，不會覆蓋共用藥品目錄圖；仍請避免拍到不必要的敏感個資。', en: 'Newly uploaded photos are visible only to caregivers of this patient and do not change the shared catalog image; still avoid capturing unnecessary sensitive details.' })
+        : text({ id: 'Foto ini akan menjadi gambar bersama untuk semua pengguna, jangan sertakan nama atau info rekam medis (mis. label apotek).', zh: '這張照片會成為所有使用者共用的藥品目錄圖，請避免拍到姓名或病歷資訊（例如藥局標籤）。' ,en: 'This photo becomes a shared image for all users; avoid capturing names or medical record info (e.g. pharmacy labels).' })}</p>
+      {isLegacySharedPath && <p className="mt-1 text-[11px] leading-4 text-amber-800">{text({ id: 'Foto yang tampil saat ini berasal dari katalog bersama / jalur lama; unggah ulang untuk menyimpannya khusus bagi pasien ini.', zh: '目前顯示的是共用目錄／舊版路徑照片；重新上傳後才會改存為此病人專屬照片。', en: 'The currently shown photo uses a shared catalog / legacy path; upload again to store it privately for this patient.' })}</p>}
       {value && previewUrl && <img src={previewUrl} alt="" className="mt-2 h-20 w-20 rounded-lg border border-emerald-200 object-cover" />}
       <div className="mt-2 grid grid-cols-2 gap-2">
         <button type="button" disabled={disabled || uploading} onClick={() => cameraInputRef.current?.click()} className="min-h-11 rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm font-bold text-emerald-800 disabled:opacity-50"><span className="inline-flex items-center justify-center gap-2"><Icon name="camera" className="h-4 w-4 shrink-0" />{text({ id: 'Ambil foto', zh: '拍照' ,en: "Take photo" })}</span></button>

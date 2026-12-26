@@ -3,7 +3,7 @@
 所在層：src/features/pet-care/pages；提供消化健康照護流程。
 主要關聯：DailyCarePage、PetDigestionRecord 與 Supabase pet_digestion_records（每個病人每天只有一筆，UNIQUE patient_id+recorded_date）。
 */
-import { lazy, useEffect, useState } from 'react'
+import { lazy, useEffect, useRef, useState } from 'react'
 import { ModuleTrendSection } from '../../../components/daily-care/ModuleTrendSection'
 import { useI18n } from '../../../lib/i18n'
 import { supabase } from '../../../lib/supabase'
@@ -31,10 +31,29 @@ export function PetDigestionPage({ patientId, userEmail }: {
   const [formData, setFormData] = useState<FormData>(EMPTY_FORM)
   const [todayRecord, setTodayRecord] = useState<PetDigestionRecord | null>(null)
   const [status, setStatus] = useState<'loading' | 'idle' | 'saving' | 'ok' | 'err'>('loading')
+  const [loadError, setLoadError] = useState(false)
   const [message, setMessage] = useState('')
+  // 獨立追蹤世代與成功訊息計時器，避免換病人後前一位的在途儲存或 2 秒復原計時器覆寫新病人狀態。
+  const activePatientIdRef = useRef(patientId)
+  const patientEpochRef = useRef(0)
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  activePatientIdRef.current = patientId
+
+  const clearResetTimer = () => {
+    if (resetTimerRef.current !== null) {
+      clearTimeout(resetTimerRef.current)
+      resetTimerRef.current = null
+    }
+  }
 
   useEffect(() => {
     let cancelled = false
+    activePatientIdRef.current = patientId
+    clearResetTimer()
+    // 切換病人時立即清空舊紀錄與表單，避免讀取中或失敗時保留病人 A 的列 UUID 並誤導成正在編輯 B。
+    setLoadError(false)
+    setTodayRecord(null)
+    setFormData(EMPTY_FORM)
     setStatus('loading')
     setMessage('')
     if (isDemoMode()) {
@@ -44,7 +63,11 @@ export function PetDigestionPage({ patientId, userEmail }: {
         ? { defecationCount: record.defecation_count ?? '', stoolScore: record.stool_score ?? '', vomitingCount: record.vomiting_count ?? '' }
         : EMPTY_FORM)
       setStatus('idle')
-      return
+      return () => {
+        cancelled = true
+        patientEpochRef.current += 1
+        clearResetTimer()
+      }
     }
     void supabase.from('pet_digestion_records')
       .select('*')
@@ -55,18 +78,27 @@ export function PetDigestionPage({ patientId, userEmail }: {
         if (cancelled) return
         if (error) {
           console.error('[pet digestion load error]', error)
+          // 讀取失敗時明確保持空資料並停用儲存，避免照護者誤覆蓋或重複建立今日紀錄。
+          setTodayRecord(null)
+          setFormData(EMPTY_FORM)
+          setLoadError(true)
           setStatus('err')
           setMessage(text({ id: 'Tidak dapat memuat data.', zh: '暫時無法讀取資料。' ,en: 'Unable to load data right now.' }))
           return
         }
         const record = data as PetDigestionRecord | null
+        setLoadError(false)
         setTodayRecord(record)
         setFormData(record
           ? { defecationCount: record.defecation_count ?? '', stoolScore: record.stool_score ?? '', vomitingCount: record.vomiting_count ?? '' }
           : EMPTY_FORM)
         setStatus('idle')
       })
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+      patientEpochRef.current += 1
+      clearResetTimer()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patientId])
 
@@ -76,7 +108,10 @@ export function PetDigestionPage({ patientId, userEmail }: {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!userEmail) return
+    if (!userEmail || status === 'loading' || status === 'saving' || loadError) return
+    const requestPatientId = patientId
+    const requestEpoch = patientEpochRef.current
+    if (todayRecord?.patient_id && todayRecord.patient_id !== requestPatientId) return
 
     if (formData.defecationCount === '' && formData.stoolScore === '' && formData.vomitingCount === '') {
       // 至少輸入一項提示英文修正
@@ -84,11 +119,12 @@ export function PetDigestionPage({ patientId, userEmail }: {
       return
     }
 
+    clearResetTimer()
     setStatus('saving')
     setMessage('')
 
     const payload = {
-      patient_id: patientId,
+      patient_id: requestPatientId,
       recorded_date: calendarDateKey(),
       defecation_count: formData.defecationCount === '' ? null : formData.defecationCount,
       stool_score: formData.stoolScore === '' ? null : formData.stoolScore,
@@ -101,15 +137,21 @@ export function PetDigestionPage({ patientId, userEmail }: {
       setTodayRecord(record)
       setMessage(text({ id: 'Tersimpan.', zh: '已儲存。' ,en: "Saved." }))
       setStatus('ok')
-      setTimeout(() => setStatus('idle'), 2000)
+      resetTimerRef.current = setTimeout(() => {
+        resetTimerRef.current = null
+        if (patientEpochRef.current !== requestEpoch || activePatientIdRef.current !== requestPatientId) return
+        setStatus(current => current === 'ok' ? 'idle' : current)
+      }, 2000)
       return
     }
 
+    // 更新條件補齊 patient_id，與 DB 端 forbid_patient_id_change trigger 形成雙層防護（AGENTS.md § 3.5）。
     const request = todayRecord
-      ? supabase.from('pet_digestion_records').update(payload).eq('id', todayRecord.id)
+      ? supabase.from('pet_digestion_records').update(payload).eq('id', todayRecord.id).eq('patient_id', requestPatientId)
       : supabase.from('pet_digestion_records').insert(payload)
 
     const { data, error } = await request.select('*').single()
+    if (patientEpochRef.current !== requestEpoch || activePatientIdRef.current !== requestPatientId) return
     if (error) {
       console.error('[pet digestion save error]', error)
       setMessage(text({ id: 'Tidak dapat menyimpan. Coba lagi.', zh: '暫時無法儲存，請再試一次。' ,en: "Could not save. Please try again." }))
@@ -119,7 +161,11 @@ export function PetDigestionPage({ patientId, userEmail }: {
     setTodayRecord(data as PetDigestionRecord)
     setMessage(text({ id: 'Tersimpan.', zh: '已儲存。' ,en: "Saved." }))
     setStatus('ok')
-    setTimeout(() => setStatus('idle'), 2000)
+    resetTimerRef.current = setTimeout(() => {
+      resetTimerRef.current = null
+      if (patientEpochRef.current !== requestEpoch || activePatientIdRef.current !== requestPatientId) return
+      setStatus(current => current === 'ok' ? 'idle' : current)
+    }, 2000)
   }
 
   return (
@@ -192,7 +238,7 @@ export function PetDigestionPage({ patientId, userEmail }: {
 
         <button
           type="submit"
-          disabled={status === 'saving' || status === 'loading'}
+          disabled={status === 'saving' || status === 'loading' || loadError}
           className="w-full rounded-xl bg-brand-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
         >
           {text({ id: 'Simpan', zh: '儲存' ,en: "Save" })}

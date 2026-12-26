@@ -65,6 +65,7 @@ export interface ClinicalVisitAudienceDraft {
 export interface VoiceCareDraftResponse {
   readonly blood_pressure?: BloodPressureDraft | null
   readonly clinical_guardrail_violations_blocked?: number
+  readonly extractor_mode?: "deterministic" | "openai_compat" | "openai_compat_fallback"
   readonly human_review_required: true
   readonly locale: "zh" | "id" | "en"
   readonly medication_mentions?: readonly (MedicationMentionDraft)[]

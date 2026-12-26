@@ -9,7 +9,13 @@ import { isDemoPatientId } from '../demoData'
 import { beginDemoSequence, cancelDemoSequence, readDemoSequences, recordDemoSequence, saveDemoSequence } from './medicationSequenceDemo'
 import type { MedicationSequence, SequenceState } from './medicationSequence'
 import { isRetryableWriteError, readErrorFields } from '../dataErrors'
-import { clearPendingSequenceUse, markSequenceUseForReview, pendingSequenceUses, persistSequenceUse, type PendingSequenceUse } from './medicationSequencePending'
+import { clearPendingSequenceUse, markSequenceUseForHoldConfirmation, markSequenceUseForRetry, markSequenceUseForReview, pendingSequenceUses, persistSequenceUse, type PendingSequenceUse } from './medicationSequencePending'
+
+/** 僅精確辨識血壓暫停守門拋出的 P0001，避免把其他 P0001（如過期或間隔未滿）誤判為可恢復暫停確認。 */
+export function isMedicationHoldConfirmationRequired(error: unknown): boolean {
+  const { code, message } = readErrorFields(error)
+  return code === 'P0001' && message === 'medication_hold_confirmation_required'
+}
 
 const demo = (patientId: string) => isDemoMode() && isDemoPatientId(patientId)
 export const SEQUENCE_CHANGED_EVENT = 'medication-sequence-changed'
@@ -60,11 +66,13 @@ async function sendPendingSequenceUse(item: PendingSequenceUse) {
 export async function flushPendingSequenceUses(owner: string, patientId: string) {
   if (demo(patientId)) return
   for (const item of pendingSequenceUses(owner, patientId)) {
-    if (item.status === 'review') continue
+    // review 與 hold_required 皆停止自動重試，避免對需要人工核對或血壓確認的項目無限打 RPC。
+    if (item.status === 'review' || item.status === 'hold_required') continue
     try { await sendPendingSequenceUse(item); clearPendingSequenceUse(item) }
     catch (error) {
       if (isRetryableWriteError(error)) throw error
-      markSequenceUseForReview(item, readErrorFields(error).code || 'server_rejected')
+      if (isMedicationHoldConfirmationRequired(error)) markSequenceUseForHoldConfirmation(item)
+      else markSequenceUseForReview(item, readErrorFields(error).code || 'server_rejected')
     }
   }
 }
@@ -86,9 +94,17 @@ export async function recordMedicationSequenceStep(patientId: string, runId: str
     id = await sendPendingSequenceUse(item)
     clearPendingSequenceUse(item)
   } catch (error) {
-    // 權限或藥單變更也不能抹去「已實際使用」的本機事實，留待連線後核對。
-    if (!isRetryableWriteError(error)) { markSequenceUseForReview(item, readErrorFields(error).code || 'server_rejected'); announceSequenceChange(patientId); throw error }
+    // 權限或藥單變更也不能抹去「已實際使用」的本機事實，留待連線後核對；
+    // 若是血壓暫停守門拒絕，則標為可恢復的 hold_required，讓照護者改到藥卡確認而不鎖死流程。
+    if (!isRetryableWriteError(error)) {
+      if (isMedicationHoldConfirmationRequired(error)) markSequenceUseForHoldConfirmation(item)
+      else markSequenceUseForReview(item, readErrorFields(error).code || 'server_rejected')
+      announceSequenceChange(patientId)
+      throw error
+    }
     // 已成功寫本機才可關閉表單；背景提醒須等伺服器確認後才存在。
+    // persistSequenceUse 可能回傳既有 hold_required 項目；flush 會略過該狀態，須退回可自動重試狀態才不會永遠未保存。
+    if (item.status === 'hold_required') markSequenceUseForRetry(item)
   }
   announceSequenceChange(patientId)
   return id
